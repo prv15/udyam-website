@@ -33,6 +33,7 @@ $router->post('/admin/system/migrations/enterprise-erp', [\App\Controllers\Admin
 $router->post('/admin/system/migrations/staff-management', [\App\Controllers\Admin\SystemMigrationController::class, 'applyStaffManagement']);
 $router->post('/admin/system/migrations/offers', [\App\Controllers\Admin\SystemMigrationController::class, 'applyOffers']);
 $router->post('/admin/system/migrations/reporting', [\App\Controllers\Admin\SystemMigrationController::class, 'applyReporting']);
+$router->post('/admin/system/migrations/partner-enhancements', [\App\Controllers\Admin\SystemMigrationController::class, 'applyPartnerEnhancements']);
 $router->get('/admin/reports', [\App\Controllers\Admin\ReportsController::class, 'index']);
 $router->get('/admin/reports/{key}/export/{format}', [\App\Controllers\Admin\ReportsController::class, 'export']);
 $router->get('/admin/reports/{key}', [\App\Controllers\Admin\ReportsController::class, 'show']);
@@ -123,6 +124,15 @@ $router->post('/admin/customers/workspace/{id}/invoice', [\App\Controllers\Admin
 $router->post('/admin/customers/workspace/{id}/payment', [\App\Controllers\Admin\CustomerBillingController::class,'payment']);
 $router->post('/admin/customers/workspace/{id}/activate-subscription', [\App\Controllers\Admin\CustomerBillingController::class,'activateInvoiceSubscription']);
 $router->post('/admin/customers/workspace/{id}/documents/upload', [\App\Controllers\Admin\CustomerBillingController::class,'uploadDocument']);
+$router->post('/admin/customers/workspace/{id}/documents/{documentId}/update', [\App\Controllers\Admin\CustomerBillingController::class,'updateWorkspaceDocument']);
+$router->post('/admin/customers/workspace/{id}/documents/{documentId}/move', [\App\Controllers\Admin\CustomerBillingController::class,'moveDocument']);
+$router->post('/admin/customers/workspace/{id}/documents/{documentId}/delete', [\App\Controllers\Admin\CustomerBillingController::class,'deleteWorkspaceDocument']);
+$router->post('/admin/customers/workspace/{id}/folders/create', [\App\Controllers\Admin\CustomerBillingController::class,'createFolder']);
+$router->post('/admin/customers/workspace/{id}/folders/{folderId}/rename', [\App\Controllers\Admin\CustomerBillingController::class,'renameFolder']);
+$router->post('/admin/customers/workspace/{id}/folders/{folderId}/archive', [\App\Controllers\Admin\CustomerBillingController::class,'archiveFolder']);
+$router->post('/admin/customers/workspace/{id}/turnover', [\App\Controllers\Admin\CustomerBillingController::class,'saveTurnover']);
+$router->post('/admin/customers/workspace/{id}/mou', [\App\Controllers\Admin\CustomerBillingController::class,'saveMou']);
+$router->post('/admin/customers/workspace/{id}/reviews', [\App\Controllers\Admin\CustomerBillingController::class,'saveReview']);
 $router->get('/admin/customers/workspace/{id}/documents/{documentId}/view', [\App\Controllers\Admin\CustomerBillingController::class,'viewDocument']);
 $router->get('/admin/customers/workspace/{id}/documents/{documentId}/download', [\App\Controllers\Admin\CustomerBillingController::class,'downloadDocument']);
 $router->get('/admin/subscription-requests', [\App\Controllers\Admin\CustomerBillingController::class,'subscriptionRequests']);

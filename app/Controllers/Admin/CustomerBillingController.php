@@ -28,7 +28,62 @@ final class CustomerBillingController extends AdminController
     public function workspace(int $id):void
     {
         $workspace=$this->portal->adminWorkspace($id);if(!$workspace)$this->abort404();
-        $this->render('customers/workspace',['title'=>'Partner Workspace','workspace'=>$workspace,'tab'=>$this->request->string('tab','overview')]);
+        $user = $this->shared['user'];
+        $perms = [
+            'view_turnover' => $this->permissions->can($user, 'customers', 'view_turnover'),
+            'manage_turnover' => $this->permissions->can($user, 'customers', 'manage_turnover'),
+            'view_mou' => $this->permissions->can($user, 'customers', 'view_mou'),
+            'manage_mou' => $this->permissions->can($user, 'customers', 'manage_mou'),
+            'view_mou_reasons' => $this->permissions->can($user, 'customers', 'view_mou_reasons'),
+            'manage_mou_reasons' => $this->permissions->can($user, 'customers', 'manage_mou_reasons'),
+            'view_rating' => $this->permissions->can($user, 'customers', 'view_rating'),
+            'manage_rating' => $this->permissions->can($user, 'customers', 'manage_rating'),
+            'view_rating_history' => $this->permissions->can($user, 'customers', 'view_rating_history'),
+            'view_folders' => $this->permissions->can($user, 'documents', 'view_folders'),
+            'create_folder' => $this->permissions->can($user, 'documents', 'create_folder'),
+            'rename_folder' => $this->permissions->can($user, 'documents', 'rename_folder'),
+            'move_documents' => $this->permissions->can($user, 'documents', 'move_documents'),
+            'archive_folder' => $this->permissions->can($user, 'documents', 'archive_folder'),
+            'upload_documents' => $this->permissions->can($user, 'documents', 'upload'),
+            'edit_documents' => $this->permissions->can($user, 'documents', 'edit'),
+            'delete_documents' => $this->permissions->can($user, 'documents', 'delete'),
+            'download_documents' => $this->permissions->can($user, 'documents', 'download'),
+        ];
+        if (!$perms['view_rating']) {
+            $workspace['reviews'] = [];
+        }
+        $requestedTab = $this->request->string('tab', 'overview');
+        if ($requestedTab === 'rating' && !$perms['view_rating'] && !$perms['manage_rating']) {
+            $requestedTab = 'overview';
+        }
+        if ($requestedTab === 'turnover' && !$perms['view_turnover'] && !$perms['manage_turnover']) {
+            $requestedTab = 'overview';
+        }
+        if ($requestedTab === 'mou' && !$perms['view_mou'] && !$perms['manage_mou']) {
+            $requestedTab = 'overview';
+        }
+        $selectedFolderId = $this->request->integer('folder');
+        $docSearch = trim($this->request->string('doc_q'));
+        $showArchivedFolders = $this->request->boolean('archived_folders');
+        if ($requestedTab === 'documents' && !empty($workspace['customer']['id'])) {
+            $workspace['filteredDocuments'] = $this->portal->documentsForWorkspace(
+                (int) $workspace['customer']['id'],
+                $selectedFolderId > 0 ? $selectedFolderId : null,
+                $docSearch,
+                true
+            );
+        } else {
+            $workspace['filteredDocuments'] = $workspace['documents'] ?? [];
+        }
+        $this->render('customers/workspace', [
+            'title' => 'Partner Workspace',
+            'workspace' => $workspace,
+            'tab' => $requestedTab,
+            'perms' => $perms,
+            'selectedFolderId' => $selectedFolderId,
+            'docSearch' => $docSearch,
+            'showArchivedFolders' => $showArchivedFolders,
+        ]);
     }
 
     public function plans():void
@@ -157,6 +212,7 @@ final class CustomerBillingController extends AdminController
     public function uploadDocument(int $id): never
     {
         $this->csrf();
+        $this->requirePermission('documents', 'upload');
         $workspace = $this->portal->adminWorkspace($id);
         if (!$workspace) {
             $this->abort404();
@@ -167,7 +223,19 @@ final class CustomerBillingController extends AdminController
         }
         $categories = ['personal', 'gst', 'pan', 'company', 'applications', 'contracts', 'invoices', 'others'];
         $statuses = ['uploaded', 'requested', 'verified', 'rejected', 'replaced'];
-        $category = $this->request->string('category', 'others');
+        $folderId = $this->request->integer('folder_id');
+        $category = $this->request->string('category', '');
+        if ($category === '' && $folderId > 0) {
+            $folder = $this->portal->findFolderForCustomer($customerId, $folderId);
+            $slug = (string) ($folder['slug'] ?? 'others');
+            $category = match ($slug) {
+                'registration' => 'company',
+                'gst' => 'gst',
+                'financial' => 'invoices',
+                'legal', 'agreements', 'mou' => 'contracts',
+                default => 'others',
+            };
+        }
         if (!in_array($category, $categories, true)) {
             $category = 'others';
         }
@@ -175,9 +243,10 @@ final class CustomerBillingController extends AdminController
         if (!in_array($status, $statuses, true)) {
             $status = 'uploaded';
         }
+        $visibility = $this->request->string('visibility', 'shared') === 'private' ? 'private' : 'shared';
         $title = mb_substr($this->request->string('title'), 0, 255);
         if ($title === '') {
-            $this->redirectError('/admin/customers/workspace/' . $id . '?tab=documents', 'Document name is required.');
+            $this->redirectError('/admin/customers/workspace/' . $id . '?tab=documents' . ($folderId > 0 ? '&folder=' . $folderId : ''), 'Document name is required.');
         }
         $serviceRequestId = $this->request->integer('service_request_id');
         if ($serviceRequestId > 0) {
@@ -194,30 +263,288 @@ final class CustomerBillingController extends AdminController
         }
         $data = [
             'service_request_id' => $serviceRequestId,
+            'folder_id' => $folderId,
             'category' => $category,
             'document_type' => mb_substr($this->request->string('document_type'), 0, 100),
             'title' => $title,
             'description' => $this->request->string('description'),
             'expires_at' => $this->request->string('expires_at'),
             'status' => $status,
+            'visibility' => $visibility,
         ];
         $file = null;
         try {
             $file = $this->storage->store($this->request->file('document') ?? [], $customerId);
-            $docId = $this->documents->createForCustomer($customerId, $data + $file, (int) $this->shared['user']['id']);
+            $docId = $this->portal->createAdminDocument($customerId, $data + $file, (int) $this->shared['user']['id']);
         } catch (\Throwable $e) {
             if ($file) {
                 $this->storage->remove($file);
             }
             $this->redirectError(
-                '/admin/customers/workspace/' . $id . '?tab=documents',
+                '/admin/customers/workspace/' . $id . '?tab=documents' . ($folderId > 0 ? '&folder=' . $folderId : ''),
                 $e instanceof \InvalidArgumentException ? $e->getMessage() : 'The document could not be uploaded.'
             );
         }
-        $this->notifications->notifyCustomer($customerId, 'document_request', 'New document uploaded', 'Udyam Ventures uploaded a new document to your account.', '/customer/documents');
-        $this->portal->logForActor($customerId, (int) $this->shared['user']['id'], 'document_uploaded_by_admin', 'Udyam Ventures uploaded a document to the partner account.', 'document', $docId);
-        $this->audit->log((int) $this->shared['user']['id'], 'document_uploaded', 'documents', 'customer_document', $docId, ['customer_id' => $customerId, 'source' => 'admin']);
-        $this->redirectSuccess('/admin/customers/workspace/' . $id . '?tab=documents', 'Document uploaded and the partner was notified.');
+        if ($visibility !== 'private') {
+            $this->notifications->notifyCustomer($customerId, 'document_request', 'New document uploaded', 'Udyam Ventures uploaded a new document to your account.', '/customer/documents');
+            $this->portal->logForActor($customerId, (int) $this->shared['user']['id'], 'document_uploaded_by_admin', 'Udyam Ventures uploaded a document to the partner account.', 'document', $docId);
+        }
+        $this->audit->log((int) $this->shared['user']['id'], 'document_uploaded', 'documents', 'customer_document', $docId, ['customer_id' => $customerId, 'folder_id' => $folderId, 'visibility' => $visibility, 'source' => 'admin']);
+        $this->redirectSuccess('/admin/customers/workspace/' . $id . '?tab=documents' . ($folderId > 0 ? '&folder=' . $folderId : ''), $visibility === 'private' ? 'Private document uploaded to workspace.' : 'Document uploaded and the partner was notified.');
+    }
+
+    public function updateWorkspaceDocument(int $id, int $documentId): never
+    {
+        $this->csrf();
+        $this->requirePermission('documents', 'edit');
+        $workspace = $this->portal->adminWorkspace($id);
+        if (!$workspace || empty($workspace['customer']['id'])) {
+            $this->abort404();
+        }
+        $customerId = (int) $workspace['customer']['id'];
+        $folderId = $this->request->integer('folder_id');
+        try {
+            $this->portal->updateDocumentInWorkspace($customerId, $documentId, [
+                'title' => $this->request->string('title'),
+                'folder_id' => $folderId,
+                'status' => $this->request->string('status', 'uploaded'),
+                'visibility' => $this->request->string('visibility', 'shared'),
+                'expires_at' => $this->request->string('expires_at'),
+            ], (int) $this->shared['user']['id']);
+        } catch (\Throwable $e) {
+            $this->redirectError('/admin/customers/workspace/' . $id . '?tab=documents' . ($folderId > 0 ? '&folder=' . $folderId : ''), $e->getMessage());
+        }
+        $this->audit->log((int) $this->shared['user']['id'], 'document_updated', 'documents', 'customer_document', $documentId, ['customer_id' => $customerId]);
+        $this->redirectSuccess('/admin/customers/workspace/' . $id . '?tab=documents' . ($folderId > 0 ? '&folder=' . $folderId : ''), 'Document updated.');
+    }
+
+    public function moveDocument(int $id, int $documentId): never
+    {
+        $this->csrf();
+        $this->requirePermission('documents', 'move_documents');
+        $workspace = $this->portal->adminWorkspace($id);
+        if (!$workspace || empty($workspace['customer']['id'])) {
+            $this->abort404();
+        }
+        $customerId = (int) $workspace['customer']['id'];
+        $folderId = $this->request->integer('folder_id');
+        try {
+            $this->portal->moveDocumentToFolder($customerId, $documentId, $folderId, (int) $this->shared['user']['id']);
+        } catch (\Throwable $e) {
+            $this->redirectError('/admin/customers/workspace/' . $id . '?tab=documents', $e->getMessage());
+        }
+        $this->audit->log((int) $this->shared['user']['id'], 'document_moved', 'documents', 'customer_document', $documentId, ['customer_id' => $customerId, 'folder_id' => $folderId]);
+        $this->redirectSuccess('/admin/customers/workspace/' . $id . '?tab=documents&folder=' . $folderId, 'Document moved to folder.');
+    }
+
+    public function deleteWorkspaceDocument(int $id, int $documentId): never
+    {
+        $this->csrf();
+        $this->requirePermission('documents', 'delete');
+        $workspace = $this->portal->adminWorkspace($id);
+        if (!$workspace || empty($workspace['customer']['id'])) {
+            $this->abort404();
+        }
+        $customerId = (int) $workspace['customer']['id'];
+        $deleted = $this->portal->deleteDocumentInWorkspace($customerId, $documentId);
+        if (!$deleted) {
+            $this->redirectError('/admin/customers/workspace/' . $id . '?tab=documents', 'Document not found.');
+        }
+        if (($deleted['visibility'] ?? 'shared') !== 'private') {
+            $this->portal->logForActor($customerId, (int) $this->shared['user']['id'], 'document_deleted_by_admin', 'A document was removed from the workspace.', 'document', $documentId);
+        }
+        $this->audit->log((int) $this->shared['user']['id'], 'document_deleted', 'documents', 'customer_document', $documentId, ['customer_id' => $customerId]);
+        $this->redirectSuccess('/admin/customers/workspace/' . $id . '?tab=documents', 'Document removed.');
+    }
+
+    public function createFolder(int $id): never
+    {
+        $this->csrf();
+        $this->requirePermission('documents', 'create_folder');
+        $workspace = $this->portal->adminWorkspace($id);
+        if (!$workspace || empty($workspace['customer']['id'])) {
+            $this->abort404();
+        }
+        $customerId = (int) $workspace['customer']['id'];
+        $name = $this->request->string('name');
+        $visibility = $this->request->string('visibility', 'shared') === 'private' ? 'private' : 'shared';
+        try {
+            $folderId = $this->portal->createFolder($customerId, $name, (int) $this->shared['user']['id'], $visibility);
+        } catch (\Throwable $e) {
+            $this->redirectError('/admin/customers/workspace/' . $id . '?tab=documents', $e->getMessage());
+        }
+        $this->audit->log((int) $this->shared['user']['id'], 'document_folder_created', 'documents', 'customer_document_folder', $folderId, ['customer_id' => $customerId, 'name' => $name, 'visibility' => $visibility]);
+        $this->redirectSuccess('/admin/customers/workspace/' . $id . '?tab=documents&folder=' . $folderId, 'Folder created.');
+    }
+
+    public function renameFolder(int $id, int $folderId): never
+    {
+        $this->csrf();
+        $this->requirePermission('documents', 'rename_folder');
+        $workspace = $this->portal->adminWorkspace($id);
+        if (!$workspace || empty($workspace['customer']['id'])) {
+            $this->abort404();
+        }
+        $customerId = (int) $workspace['customer']['id'];
+        $name = $this->request->string('name');
+        try {
+            $this->portal->renameFolder($customerId, $folderId, $name, (int) $this->shared['user']['id']);
+        } catch (\Throwable $e) {
+            $this->redirectError('/admin/customers/workspace/' . $id . '?tab=documents&folder=' . $folderId, $e->getMessage());
+        }
+        $this->audit->log((int) $this->shared['user']['id'], 'document_folder_renamed', 'documents', 'customer_document_folder', $folderId, ['customer_id' => $customerId, 'name' => $name]);
+        $this->redirectSuccess('/admin/customers/workspace/' . $id . '?tab=documents&folder=' . $folderId, 'Folder renamed.');
+    }
+
+    public function archiveFolder(int $id, int $folderId): never
+    {
+        $this->csrf();
+        $this->requirePermission('documents', 'archive_folder');
+        $workspace = $this->portal->adminWorkspace($id);
+        if (!$workspace || empty($workspace['customer']['id'])) {
+            $this->abort404();
+        }
+        $customerId = (int) $workspace['customer']['id'];
+        $archived = $this->request->boolean('archived', true);
+        try {
+            $this->portal->archiveFolder($customerId, $folderId, (int) $this->shared['user']['id'], $archived);
+        } catch (\Throwable $e) {
+            $this->redirectError('/admin/customers/workspace/' . $id . '?tab=documents', $e->getMessage());
+        }
+        $this->audit->log((int) $this->shared['user']['id'], $archived ? 'document_folder_archived' : 'document_folder_restored', 'documents', 'customer_document_folder', $folderId, ['customer_id' => $customerId]);
+        $this->redirectSuccess('/admin/customers/workspace/' . $id . '?tab=documents', $archived ? 'Folder archived.' : 'Folder restored.');
+    }
+
+    public function saveTurnover(int $id): never
+    {
+        $this->csrf();
+        $this->requirePermission('customers', 'manage_turnover');
+        $workspace = $this->portal->adminWorkspace($id);
+        if (!$workspace || empty($workspace['customer']['id'])) {
+            $this->abort404();
+        }
+        $customerId = (int) $workspace['customer']['id'];
+        $fy = \App\Services\FinancialYearService::normalize($this->request->string('financial_year'));
+        $amount = \App\Services\FinancialYearService::parseAmount($this->request->input('amount'));
+        if ($fy === null) {
+            $this->redirectError('/admin/customers/workspace/' . $id . '?tab=turnover', 'Select a valid financial year.');
+        }
+        if ($amount === null) {
+            $this->redirectError('/admin/customers/workspace/' . $id . '?tab=turnover', 'Enter a valid non-negative turnover amount in INR.');
+        }
+        try {
+            $this->portal->upsertTurnover(
+                $customerId,
+                $fy,
+                $amount,
+                (int) $this->shared['user']['id'],
+                'admin',
+                'INR',
+                $this->request->string('notes')
+            );
+        } catch (\Throwable $e) {
+            $this->redirectError('/admin/customers/workspace/' . $id . '?tab=turnover', $e->getMessage());
+        }
+        $this->audit->log((int) $this->shared['user']['id'], 'partner_turnover_updated', 'customers', 'partner_turnover', $customerId, ['financial_year' => $fy, 'amount' => $amount]);
+        $this->redirectSuccess('/admin/customers/workspace/' . $id . '?tab=turnover', "Annual turnover for FY {$fy} saved.");
+    }
+
+    public function saveMou(int $id): never
+    {
+        $this->csrf();
+        $this->requirePermission('customers', 'manage_mou');
+        $workspace = $this->portal->adminWorkspace($id);
+        if (!$workspace || empty($workspace['customer']['id'])) {
+            $this->abort404();
+        }
+        $customerId = (int) $workspace['customer']['id'];
+        $adminId = (int) $this->shared['user']['id'];
+        $status = \App\Config\PartnerOptions::normalizeMouStatus($this->request->string('mou_status', 'not_signed'));
+        $canManageReasons = $this->permissions->can($this->shared['user'], 'customers', 'manage_mou_reasons');
+        $pendingReason = trim($this->request->string('mou_pending_reason'));
+        if ($status === 'pending' && $canManageReasons && $pendingReason === '' && trim((string) ($workspace['customer']['mou_pending_reason'] ?? '')) === '') {
+            $this->redirectError('/admin/customers/workspace/' . $id . '?tab=mou', 'Please enter a pending reason when MOU Status is set to Pending.');
+        }
+
+        $signedDocId = null;
+        $upload = $this->request->file('mou_document') ?? [];
+        $storedFile = null;
+        if (is_array($upload) && ($upload['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            try {
+                $this->portal->ensureDefaultFolders($customerId, $adminId);
+                $mouFolderId = null;
+                foreach ($this->portal->foldersForCustomer($customerId, true, false) as $folder) {
+                    if (($folder['slug'] ?? '') === 'mou') {
+                        $mouFolderId = (int) $folder['id'];
+                        break;
+                    }
+                }
+                $storedFile = $this->storage->store($upload, $customerId);
+                $vis = $this->request->string('mou_document_visibility', 'shared') === 'private' ? 'private' : 'shared';
+                $signedDocId = $this->portal->createAdminDocument($customerId, [
+                    'folder_id' => $mouFolderId ?: 0,
+                    'category' => 'contracts',
+                    'document_type' => 'MOU',
+                    'title' => mb_substr($this->request->string('mou_document_title', 'Signed MOU Agreement'), 0, 255) ?: 'Signed MOU Agreement',
+                    'description' => 'Linked MOU document uploaded from Partner MOU workflow.',
+                    'status' => $status === 'signed' ? 'verified' : 'uploaded',
+                    'visibility' => $vis,
+                ] + $storedFile, $adminId);
+            } catch (\Throwable $e) {
+                if ($storedFile) {
+                    $this->storage->remove($storedFile);
+                }
+                $this->redirectError('/admin/customers/workspace/' . $id . '?tab=mou', $e instanceof \InvalidArgumentException ? $e->getMessage() : 'Could not upload the MOU document.');
+            }
+        }
+
+        try {
+            $this->portal->updateMou($customerId, [
+                'mou_status' => $status,
+                'mou_signed_date' => $this->request->string('mou_signed_date'),
+                'mou_pending_with' => $this->request->string('mou_pending_with'),
+                'mou_pending_reason' => $pendingReason,
+                'mou_last_followup_date' => $this->request->string('mou_last_followup_date'),
+                'mou_next_followup_date' => $this->request->string('mou_next_followup_date'),
+                'mou_remarks' => $this->request->string('mou_remarks'),
+                'mou_document_id' => $this->request->integer('mou_document_id'),
+                'can_manage_reason' => $canManageReasons,
+            ], $adminId, $signedDocId);
+        } catch (\Throwable $e) {
+            $this->redirectError('/admin/customers/workspace/' . $id . '?tab=mou', $e->getMessage());
+        }
+
+        $this->audit->log($adminId, 'partner_mou_updated', 'customers', 'partner_mou', $customerId, ['mou_status' => $status, 'pending_with' => $this->request->string('mou_pending_with')]);
+        $this->redirectSuccess('/admin/customers/workspace/' . $id . '?tab=mou', 'MOU status and tracking details updated.');
+    }
+
+    public function saveReview(int $id): never
+    {
+        $this->csrf();
+        $this->requirePermission('customers', 'manage_rating');
+        $workspace = $this->portal->adminWorkspace($id);
+        if (!$workspace || empty($workspace['customer']['id'])) {
+            $this->abort404();
+        }
+        $customerId = (int) $workspace['customer']['id'];
+        $adminId = (int) $this->shared['user']['id'];
+        try {
+            $reviewId = $this->portal->addReview($customerId, [
+                'overall_rating' => $this->request->input('overall_rating'),
+                'cooperation_rating' => $this->request->input('cooperation_rating'),
+                'behaviour_rating' => $this->request->input('behaviour_rating'),
+                'payment_rating' => $this->request->input('payment_rating'),
+                'documentation_rating' => $this->request->input('documentation_rating'),
+                'relationship_rating' => $this->request->input('relationship_rating'),
+                'review_reason' => $this->request->string('review_reason'),
+                'feedback' => $this->request->string('feedback'),
+                'visibility' => $this->request->string('visibility', 'internal'),
+            ], $adminId);
+        } catch (\Throwable $e) {
+            $this->redirectError('/admin/customers/workspace/' . $id . '?tab=rating', $e->getMessage());
+        }
+        $this->audit->log($adminId, 'partner_internal_rating_added', 'customers', 'partner_review', $reviewId, ['customer_id' => $customerId]);
+        $this->redirectSuccess('/admin/customers/workspace/' . $id . '?tab=rating', 'Internal partner rating and review recorded.');
     }
 
     public function viewDocument(int $id,int $documentId): never
@@ -251,8 +578,9 @@ final class CustomerBillingController extends AdminController
     private function csrf():void{if(!csrf_validate()){http_response_code(419);exit('Session expired.');}}
     private function serveDocument(int $recordId,int $documentId,bool $download): never
     {
+        $this->requirePermission('documents', $download ? 'download' : 'view');
         $customer=$this->portal->customerForAdminRecord($recordId);$customerId=(int)($customer['id']??0);
-        $document=$customerId?$this->portal->documentForCustomer($customerId,$documentId):null;if(!$document)$this->abort404();
+        $document=$customerId?$this->portal->documentForCustomer($customerId,$documentId,true):null;if(!$document)$this->abort404();
         $base=realpath(PUBLIC_PATH);$path=(string)($document['file_path']??'');$absolute=$path!==''?realpath(PUBLIC_PATH.'/'.ltrim($path,'/')):false;
         if(!$base||!$absolute||!str_starts_with($absolute,$base.DIRECTORY_SEPARATOR)||!is_file($absolute))$this->abort404();
         $name=str_replace(["\r","\n",'"'],'',basename((string)($document['original_name']??$document['stored_name']??'document')));

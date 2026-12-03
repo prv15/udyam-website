@@ -83,20 +83,57 @@ final class PortalController extends CustomerController
 
     public function profile(): void
     {
-        $this->render('profile', ['title'=>'Company Profile','profile'=>$this->portal->findCustomer($this->id())]);
+        $this->render('profile', [
+            'title' => 'Company Profile',
+            'profile' => $this->portal->findCustomer($this->id()),
+            'turnoverSummary' => $this->portal->turnoverSummary($this->id()),
+        ]);
     }
 
     public function updateProfile(): never
     {
         $this->csrf();
-        $this->portal->updateProfile($this->id(), $this->request->only([
+        $data = $this->request->only([
             'company_name','mobile','gst_number','pan_number','address_line_1','address_line_2','city',
             'state','postal_code','country','contact_person','company_type','company_type_other','preferred_communication',
-            'annual_turnover_range',
-        ]));
+            'organization_registration_year',
+        ]);
+        $rawRegYear = trim((string) ($data['organization_registration_year'] ?? ''));
+        if ($rawRegYear !== '' && \App\Config\PartnerOptions::normalizeRegistrationYear($rawRegYear) === null) {
+            $this->redirectError('/customer/profile', 'Enter a valid 4-digit Organization Registration Year up to ' . date('Y') . '.');
+        }
+        $this->portal->updateProfile($this->id(), $data);
         $this->portal->log($this->id(),'profile_updated','Customer profile updated.');
         $this->notifications->notifyAdmin('profile', 'Partner profile updated', 'A partner updated their company profile.', '/admin/customers', $this->id(), 'profile', $this->id());
         $this->redirectSuccess('/customer/profile','Profile updated successfully.');
+    }
+
+    public function saveTurnover(): never
+    {
+        $this->csrf();
+        $fy = \App\Services\FinancialYearService::normalize($this->request->string('financial_year'));
+        $amount = \App\Services\FinancialYearService::parseAmount($this->request->input('amount'));
+        if ($fy === null) {
+            $this->redirectError('/customer/profile', 'Please select a valid financial year.');
+        }
+        if ($amount === null) {
+            $this->redirectError('/customer/profile', 'Please enter a valid turnover amount in INR.');
+        }
+        try {
+            $this->portal->upsertTurnover(
+                $this->id(),
+                $fy,
+                $amount,
+                $this->id(),
+                'customer',
+                'INR',
+                $this->request->string('notes')
+            );
+        } catch (\Throwable $e) {
+            $this->redirectError('/customer/profile', $e->getMessage());
+        }
+        $this->notifications->notifyAdmin('profile', 'Partner turnover updated', "A partner submitted annual turnover for FY {$fy}.", '/admin/customers', $this->id(), 'turnover', $this->id());
+        $this->redirectSuccess('/customer/profile', "Turnover for FY {$fy} saved successfully.");
     }
 
     public function plans(): void
@@ -187,30 +224,62 @@ final class PortalController extends CustomerController
 
     public function documents(): void
     {
-        $this->render('documents', ['title'=>'Documents','documents'=>$this->portal->documents($this->id()),'applications'=>$this->portal->applications($this->id())]);
+        $folderId = $this->request->integer('folder');
+        $docSearch = trim($this->request->string('doc_q'));
+        $folders = $this->portal->foldersForCustomer($this->id(), false, false);
+        $allSharedDocs = $this->portal->documents($this->id(), false);
+        $filteredDocs = $this->portal->documentsForWorkspace($this->id(), $folderId > 0 ? $folderId : null, $docSearch, false);
+
+        $this->render('documents', [
+            'title' => 'Documents',
+            'documents' => $filteredDocs,
+            'totalDocuments' => count($allSharedDocs),
+            'folders' => $folders,
+            'selectedFolderId' => $folderId,
+            'docSearch' => $docSearch,
+            'applications' => $this->portal->applications($this->id()),
+        ]);
     }
 
     public function uploadDocument(): never
     {
         $this->csrf();
+        $folderId = $this->request->integer('folder_id');
+        $redirectTarget = '/customer/documents' . ($folderId > 0 ? '?folder=' . $folderId : '');
         $file=$this->request->file('document');
-        if (!$file || ($file['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK) $this->redirectError('/customer/documents','Please select a valid file.');
+        if (!$file || ($file['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK) $this->redirectError($redirectTarget,'Please select a valid file.');
         $allowed=['application/pdf'=>'pdf','image/jpeg'=>'jpg','image/png'=>'png','image/webp'=>'webp'];
         $mime=(new \finfo(FILEINFO_MIME_TYPE))->file($file['tmp_name']);
-        if (!isset($allowed[$mime]) || (int)$file['size']>10*1024*1024) $this->redirectError('/customer/documents','Only PDF, JPG, PNG or WEBP files up to 10 MB are allowed.');
+        if (!isset($allowed[$mime]) || (int)$file['size']>10*1024*1024) $this->redirectError($redirectTarget,'Only PDF, JPG, PNG or WEBP files up to 10 MB are allowed.');
         $folder='uploads/customer-documents/' . $this->id() . '/' . date('Y/m');
         $absolute=PUBLIC_PATH . '/' . $folder;
-        if (!is_dir($absolute) && !mkdir($absolute,0770,true) && !is_dir($absolute)) $this->redirectError('/customer/documents','Upload storage is unavailable.');
+        if (!is_dir($absolute) && !mkdir($absolute,0770,true) && !is_dir($absolute)) $this->redirectError($redirectTarget,'Upload storage is unavailable.');
         $stored=bin2hex(random_bytes(18)) . '.' . $allowed[$mime];
-        if (!move_uploaded_file($file['tmp_name'],$absolute . '/' . $stored)) $this->redirectError('/customer/documents','Document upload failed.');
+        if (!move_uploaded_file($file['tmp_name'],$absolute . '/' . $stored)) $this->redirectError($redirectTarget,'Document upload failed.');
+        $category = $this->request->string('category', '');
+        if ($category === '' && $folderId > 0) {
+            $folderRow = $this->portal->findFolderForCustomer($this->id(), $folderId);
+            $slug = (string) ($folderRow['slug'] ?? 'others');
+            $category = match ($slug) {
+                'registration' => 'company',
+                'gst' => 'gst',
+                'financial' => 'invoices',
+                'legal', 'agreements', 'mou' => 'contracts',
+                default => 'others',
+            };
+        }
+        if ($category === '') {
+            $category = 'others';
+        }
         $id=$this->portal->addDocument($this->id(),[
-            'service_request_id'=>$this->request->integer('service_request_id'),'category'=>$this->request->string('category','others'),
+            'service_request_id'=>$this->request->integer('service_request_id'),'category'=>$category,'folder_id'=>$folderId,
             'title'=>$this->request->string('title') ?: pathinfo($file['name'],PATHINFO_FILENAME),'original_name'=>basename($file['name']),
             'stored_name'=>$stored,'file_path'=>'/' . $folder . '/' . $stored,'mime_type'=>$mime,'file_size'=>(int)$file['size'],
+            'visibility' => 'shared',
         ]);
         $this->portal->log($this->id(),'document_uploaded','Document uploaded.','document',$id);
         $this->notifications->notifyAdmin('document', 'New partner document', 'A partner uploaded a document for review.', '/admin/documents', $this->id(), 'document', $id);
-        $this->redirectSuccess('/customer/documents','Document uploaded securely.');
+        $this->redirectSuccess($redirectTarget,'Document uploaded securely.');
     }
 
     public function deleteDocument(int $id): never
@@ -225,19 +294,36 @@ final class PortalController extends CustomerController
         $this->redirectSuccess('/customer/documents','Document removed.');
     }
 
+    public function viewDocument(int $id): never
+    {
+        $this->serveCustomerDocument($id, false);
+    }
+
     public function downloadDocument(int $id): never
     {
-        $document=$this->portal->documentForCustomer($this->id(),$id);
+        $this->serveCustomerDocument($id, true);
+    }
+
+    private function serveCustomerDocument(int $id, bool $download): never
+    {
+        $document=$this->portal->documentForCustomer($this->id(),$id,false);
         if(!$document)$this->abort404();
-        $base=realpath(BASE_PATH);
-        $absolute=realpath(BASE_PATH . '/' . ltrim((string)$document['file_path'],'/'));
+        $base=realpath(PUBLIC_PATH);
+        $absolute=realpath(PUBLIC_PATH . '/' . ltrim((string)$document['file_path'],'/'));
         if(!$base||!$absolute||!str_starts_with($absolute,$base . DIRECTORY_SEPARATOR)||!is_file($absolute)){
-            $this->abort404();
+            $baseRoot=realpath(BASE_PATH);
+            $alt=realpath(BASE_PATH . '/' . ltrim((string)$document['file_path'],'/'));
+            if(!$baseRoot||!$alt||!str_starts_with($alt,$baseRoot . DIRECTORY_SEPARATOR)||!is_file($alt)){
+                $this->abort404();
+            }
+            $absolute=$alt;
         }
-        $this->portal->log($this->id(),'document_downloaded','Customer downloaded a document.','document',$id);
+        $this->portal->log($this->id(),$download?'document_downloaded':'document_viewed','Customer '.($download?'downloaded':'viewed').' a document.','document',$id);
+        $disposition=$download?'attachment':'inline';
         header('Content-Type: ' . ((string)$document['mime_type'] ?: 'application/octet-stream'));
         header('Content-Length: ' . (string)filesize($absolute));
-        header('Content-Disposition: attachment; filename="' . rawurlencode(basename((string)$document['original_name'])) . '"');
+        header('Content-Disposition: ' . $disposition . '; filename="' . rawurlencode(basename((string)$document['original_name'])) . '"');
+        header('X-Content-Type-Options: nosniff');
         header('Cache-Control: private, no-store, max-age=0');
         readfile($absolute);
         exit;

@@ -9,6 +9,29 @@ use PDO;
 final class AdminRecord extends Model
 {
     protected string $table = 'admin_records';
+    private array $schemaCache = [];
+
+    private function hasTable(string $table): bool
+    {
+        $key = 't:' . $table;
+        if (array_key_exists($key, $this->schemaCache)) {
+            return $this->schemaCache[$key];
+        }
+        $s = $this->db->prepare('SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?');
+        $s->execute([$table]);
+        return $this->schemaCache[$key] = (int) $s->fetchColumn() > 0;
+    }
+
+    private function hasColumn(string $table, string $column): bool
+    {
+        $key = 'c:' . $table . '.' . $column;
+        if (array_key_exists($key, $this->schemaCache)) {
+            return $this->schemaCache[$key];
+        }
+        $s = $this->db->prepare('SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name=? AND column_name=?');
+        $s->execute([$table, $column]);
+        return $this->schemaCache[$key] = (int) $s->fetchColumn() > 0;
+    }
 
     public function paginate(string $module, int $page, int $perPage, string $search = ''): array
     {
@@ -83,18 +106,56 @@ final class AdminRecord extends Model
 
     public function paginatePartners(int $page, int $perPage, array $filters): array
     {
-        [$where,$params]=$this->partnerConditions($filters);$offset=($page-1)*$perPage;
-        $sql="SELECT ar.*,u.id customer_user_id,u.first_name,u.last_name,u.email user_email,u.status user_status,
-                     cp.company_name,cp.mobile,cp.state,cp.annual_turnover_range,cp.contact_person,cp.business_type
-              FROM admin_records ar
-              LEFT JOIN customer_profiles cp ON cp.customer_record_id=ar.id
-              LEFT JOIN users u ON u.id=cp.user_id AND u.deleted_at IS NULL
-              WHERE {$where} ORDER BY COALESCE(NULLIF(cp.company_name,''),ar.title),ar.created_at DESC
-              LIMIT :limit OFFSET :offset";
-        $statement=$this->db->prepare($sql);
-        foreach($params as $key=>$value)$statement->bindValue(':'.$key,$value);
-        $statement->bindValue(':limit',$perPage,PDO::PARAM_INT);$statement->bindValue(':offset',$offset,PDO::PARAM_INT);$statement->execute();
-        return array_map([$this,'hydrate'],$statement->fetchAll());
+        [$where, $params] = $this->partnerConditions($filters);
+        $offset = ($page - 1) * $perPage;
+        $sql = $this->partnerSelectSql() . " WHERE {$where} ORDER BY COALESCE(NULLIF(cp.company_name,''),ar.title),ar.created_at DESC LIMIT :limit OFFSET :offset";
+        $statement = $this->db->prepare($sql);
+        foreach ($params as $key => $value) {
+            $statement->bindValue(':' . $key, $value);
+        }
+        $statement->bindValue(':limit', $perPage, PDO::PARAM_INT);
+        $statement->bindValue(':offset', $offset, PDO::PARAM_INT);
+        $statement->execute();
+        return array_map([$this, 'hydrate'], $statement->fetchAll());
+    }
+
+    public function exportPartners(array $filters): array
+    {
+        [$where, $params] = $this->partnerConditions($filters);
+        $sql = $this->partnerSelectSql() . " WHERE {$where} ORDER BY COALESCE(NULLIF(cp.company_name,''),ar.title),ar.created_at DESC LIMIT 10000";
+        $statement = $this->db->prepare($sql);
+        $statement->execute($params);
+        return array_map([$this, 'hydrate'], $statement->fetchAll());
+    }
+
+    private function partnerSelectSql(): string
+    {
+        $hasEnhancements = $this->hasColumn('customer_profiles', 'mou_status');
+        $hasTurnovers = $this->hasTable('partner_turnovers');
+        $hasReviews = $this->hasTable('partner_reviews');
+        $prevFy = \App\Services\FinancialYearService::previous();
+        $currFy = \App\Services\FinancialYearService::current();
+
+        $extraCols = $hasEnhancements
+            ? ", cp.organization_registration_year, cp.mou_status, cp.mou_signed_date, cp.mou_pending_with, cp.mou_pending_reason, cp.udyam_rating"
+            : '';
+        $turnoverCols = $hasTurnovers
+            ? ", (SELECT pt.amount FROM partner_turnovers pt WHERE pt.customer_id = u.id AND pt.financial_year = " . $this->db->quote($prevFy) . " LIMIT 1) AS previous_fy_amount
+               , (SELECT pt.amount FROM partner_turnovers pt WHERE pt.customer_id = u.id AND pt.financial_year = " . $this->db->quote($currFy) . " LIMIT 1) AS current_fy_amount"
+            : '';
+        $reviewCol = $hasReviews
+            ? ", (SELECT pr.review_reason FROM partner_reviews pr WHERE pr.customer_id = u.id ORDER BY pr.reviewed_at DESC, pr.id DESC LIMIT 1) AS latest_review_reason"
+            : '';
+
+        return "SELECT ar.*, u.id customer_user_id, u.first_name, u.last_name, u.email user_email, u.status user_status,
+                       cp.company_name, cp.mobile, cp.state, cp.city, cp.annual_turnover_range, cp.contact_person, cp.business_type
+                       {$extraCols}{$turnoverCols}{$reviewCol},
+                       (SELECT COUNT(*) FROM customer_documents cd WHERE cd.customer_id = u.id AND cd.deleted_at IS NULL) AS documents_count,
+                       (SELECT sp.name FROM customer_subscriptions cs JOIN subscription_plans sp ON sp.id = cs.plan_id WHERE cs.customer_id = u.id AND cs.status = 'active' ORDER BY cs.expires_at DESC LIMIT 1) AS active_plan_name,
+                       (SELECT cs.status FROM customer_subscriptions cs WHERE cs.customer_id = u.id ORDER BY FIELD(cs.status,'active','pending','suspended','expired','cancelled'), cs.updated_at DESC LIMIT 1) AS active_subscription_status
+                FROM admin_records ar
+                LEFT JOIN customer_profiles cp ON cp.customer_record_id = ar.id
+                LEFT JOIN users u ON u.id = cp.user_id AND u.deleted_at IS NULL";
     }
 
     public function partnersTotal(array $filters): int
@@ -107,7 +168,11 @@ final class AdminRecord extends Model
     public function partnerFilterOptions(): array
     {
         $states=$this->db->query("SELECT DISTINCT state FROM customer_profiles WHERE state IS NOT NULL AND TRIM(state)<>'' ORDER BY state")->fetchAll(PDO::FETCH_COLUMN);
-        return ['states'=>$states,'turnovers'=>[
+        $years = [];
+        if ($this->hasColumn('customer_profiles', 'organization_registration_year')) {
+            $years = $this->db->query('SELECT DISTINCT organization_registration_year FROM customer_profiles WHERE organization_registration_year IS NOT NULL ORDER BY organization_registration_year DESC')->fetchAll(PDO::FETCH_COLUMN);
+        }
+        return ['states'=>$states,'reg_years'=>$years,'turnovers'=>[
             'under_25_lakh'=>'Under ₹25 lakh','25_lakh_1_crore'=>'₹25 lakh – ₹1 crore','1_5_crore'=>'₹1 – ₹5 crore',
             '5_25_crore'=>'₹5 – ₹25 crore','25_100_crore'=>'₹25 – ₹100 crore','above_100_crore'=>'Above ₹100 crore','not_disclosed'=>'Not disclosed',
         ]];
@@ -131,6 +196,41 @@ final class AdminRecord extends Model
             }else{
                 $where.=" AND {$normalizedExpr}=:company_type";
                 $params['company_type']=$companyType;
+            }
+        }
+        if ($this->hasColumn('customer_profiles', 'mou_status')) {
+            if (($mouStatus = trim((string) ($filters['mou_status'] ?? ''))) !== '' && array_key_exists($mouStatus, \App\Config\PartnerOptions::MOU_STATUSES)) {
+                $where .= " AND COALESCE(NULLIF(cp.mou_status,''),'not_signed') = :mou_status";
+                $params['mou_status'] = $mouStatus;
+            }
+            if (($pendingWith = trim((string) ($filters['pending_with'] ?? ''))) !== '' && array_key_exists($pendingWith, \App\Config\PartnerOptions::MOU_PENDING_WITH)) {
+                $where .= ' AND cp.mou_pending_with = :pending_with';
+                $params['pending_with'] = $pendingWith;
+            }
+        }
+        if ($this->hasColumn('customer_profiles', 'organization_registration_year')) {
+            $regExpr = "COALESCE(cp.organization_registration_year, NULLIF(CAST(JSON_UNQUOTE(JSON_EXTRACT(ar.data,'$.organization_registration_year')) AS UNSIGNED), 0))";
+            if (($regYear = \App\Config\PartnerOptions::normalizeRegistrationYear($filters['reg_year'] ?? null)) !== null) {
+                $where .= " AND {$regExpr} = :reg_year";
+                $params['reg_year'] = $regYear;
+            }
+            if (($regFrom = \App\Config\PartnerOptions::normalizeRegistrationYear($filters['reg_year_from'] ?? null)) !== null) {
+                $where .= " AND {$regExpr} >= :reg_year_from";
+                $params['reg_year_from'] = $regFrom;
+            }
+            if (($regTo = \App\Config\PartnerOptions::normalizeRegistrationYear($filters['reg_year_to'] ?? null)) !== null) {
+                $where .= " AND {$regExpr} <= :reg_year_to";
+                $params['reg_year_to'] = $regTo;
+            }
+        }
+        if ($this->hasColumn('customer_profiles', 'udyam_rating')) {
+            if (isset($filters['rating_min']) && $filters['rating_min'] !== '' && is_numeric($filters['rating_min'])) {
+                $where .= ' AND cp.udyam_rating >= :rating_min';
+                $params['rating_min'] = (float) $filters['rating_min'];
+            }
+            if (isset($filters['rating_max']) && $filters['rating_max'] !== '' && is_numeric($filters['rating_max'])) {
+                $where .= ' AND cp.udyam_rating <= :rating_max';
+                $params['rating_max'] = (float) $filters['rating_max'];
             }
         }
         return [$where,$params];

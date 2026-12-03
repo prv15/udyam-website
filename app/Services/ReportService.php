@@ -4,9 +4,52 @@ namespace App\Services;
 use PDO;
 final class ReportService
 {
+ private array $schemaCache=[];
  public function __construct(private readonly PDO$db){}
- public function templates():array{return[
-  'partners'=>['title'=>'Partners Report','description'=>'Registration, company, location and account status.','icon'=>'users-round','columns'=>['partner_name'=>'Partner Name','company'=>'Company','email'=>'Email','mobile'=>'Mobile','state'=>'State','city'=>'City','status'=>'Status','registered_at'=>'Registration Date'],'default'=>['partner_name','company','email','mobile','state','status','registered_at'],'filters'=>['date_from'=>'Registration From','date_to'=>'Registration To','status'=>'Status','company'=>'Company','state'=>'State','city'=>'City']],
+ private function hasTable(string$t):bool{$k='t:'.$t;if(isset($this->schemaCache[$k]))return$this->schemaCache[$k];$s=$this->db->prepare('SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?');$s->execute([$t]);return$this->schemaCache[$k]=(int)$s->fetchColumn()>0;}
+ private function hasColumn(string$t,string$c):bool{$k='c:'.$t.'.'.$c;if(isset($this->schemaCache[$k]))return$this->schemaCache[$k];$s=$this->db->prepare('SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name=? AND column_name=?');$s->execute([$t,$c]);return$this->schemaCache[$k]=(int)$s->fetchColumn()>0;}
+ public function templates():array{
+  $prevFy=\App\Services\FinancialYearService::previous();
+  $currFy=\App\Services\FinancialYearService::current();
+  return[
+  'partners'=>[
+   'title'=>'Partners Report',
+   'description'=>'Partner profile, organization registration year, turnover by FY, MOU status, company type and ratings.',
+   'icon'=>'users-round',
+   'columns'=>[
+    'partner_name'=>'Partner Name',
+    'company'=>'Company',
+    'company_type'=>'Company Type',
+    'org_registration_year'=>'Organization Registration Year',
+    'previous_fy_turnover'=>"Previous FY Turnover ({$prevFy})",
+    'current_fy_turnover'=>"Current FY Turnover ({$currFy})",
+    'mou_status'=>'MOU Status',
+    'mou_pending_with'=>'Pending With',
+    'mou_pending_reason'=>'MOU Pending Reason',
+    'udyam_rating'=>'Overall Udyam Rating',
+    'rating_reason'=>'Rating Reason',
+    'email'=>'Email',
+    'mobile'=>'Mobile',
+    'state'=>'State',
+    'city'=>'City',
+    'status'=>'Status',
+    'registered_at'=>'Portal Registration Date',
+   ],
+   'default'=>['company','mou_status','mou_pending_with','company_type','org_registration_year','previous_fy_turnover','partner_name','email','state','status'],
+   'filters'=>[
+    'date_from'=>'Portal Reg. From',
+    'date_to'=>'Portal Reg. To',
+    'reg_year_from'=>'Org. Reg. Year From',
+    'reg_year_to'=>'Org. Reg. Year To',
+    'company_type'=>'Company Type',
+    'mou_status'=>'MOU Status',
+    'mou_pending_with'=>'Pending With',
+    'status'=>'Status',
+    'company'=>'Company',
+    'state'=>'State',
+    'city'=>'City',
+   ],
+  ],
   'subscriptions'=>['title'=>'Subscriptions Report','description'=>'Membership status, plan, value, dates and payment state.','icon'=>'badge-indian-rupee','columns'=>['company'=>'Partner / Company','email'=>'Email','plan'=>'Plan','billing_cycle'=>'Billing Cycle','status'=>'Status','amount'=>'Amount','starts_at'=>'Start Date','expires_at'=>'Expiry Date','payment_status'=>'Payment Status','created_at'=>'Created Date'],'default'=>['company','email','plan','status','amount','starts_at','expires_at','payment_status'],'filters'=>['date_from'=>'Created From','date_to'=>'Created To','status'=>'Status','plan_id'=>'Plan','customer_id'=>'Customer','payment_status'=>'Payment Status']],
   'tenders'=>['title'=>'Tenders Report','description'=>'Tender opportunities by publication, deadline, status and organisation.','icon'=>'megaphone','columns'=>['title'=>'Tender / Project','region'=>'State / Region','department'=>'Invited By','closing_date'=>'Closing Date','submission_mode'=>'Mode','status'=>'Status','published_at'=>'Published Date'],'default'=>['title','region','department','closing_date','submission_mode','status','published_at'],'filters'=>['search'=>'Search','region'=>'State / Region','department'=>'Organisation','view'=>'View','date_from'=>'Published From','date_to'=>'Published To','closing_from'=>'Closing From','closing_to'=>'Closing To','status'=>'Status']],
   'notices'=>['title'=>'Notices Report','description'=>'Notices and corrigenda with publication and closing details.','icon'=>'file-warning','columns'=>['type'=>'Type','title'=>'Notice','region'=>'State / Region','department'=>'Issued By','closing_date'=>'Closing Date','status'=>'Status','published_at'=>'Published Date'],'default'=>['type','title','region','department','closing_date','status','published_at'],'filters'=>['search'=>'Search','region'=>'State / Region','department'=>'Organisation','view'=>'View','date_from'=>'Published From','date_to'=>'Published To','closing_from'=>'Closing From','closing_to'=>'Closing To','status'=>'Status']],
@@ -30,7 +73,57 @@ final class ReportService
  {
   $definition=$this->definition($key);if(!$definition)throw new \InvalidArgumentException('Unknown report.');$columns=array_values(array_intersect(array_keys($definition['columns']),$selectedColumns?:$definition['default']));if($columns===[])$columns=$definition['default'];$rows=match($key){'partners'=>$this->partners($filters),'subscriptions'=>$this->subscriptions($filters),'tenders'=>$this->tenders($filters,'tender'),'notices'=>$this->tenders($filters,'notice'),'staff'=>$this->staff($filters),'services'=>$this->services($filters),'offers'=>$this->offers($filters)};$viewOrder=in_array($key,['tenders','notices'],true)&&$sort==='view';$sort=$viewOrder?'view':(in_array($sort,$columns,true)?$sort:$columns[0]);$direction=strtolower($direction)==='desc'?'desc':'asc';if(!$viewOrder)usort($rows,static function(array$a,array$b)use($sort,$direction):int{$result=strnatcasecmp((string)($a[$sort]??''),(string)($b[$sort]??''));return$direction==='desc'?-$result:$result;});return['definition'=>$definition,'columns'=>array_intersect_key($definition['columns'],array_flip($columns)),'rows'=>$rows,'count'=>count($rows),'sort'=>$sort,'direction'=>$direction];
  }
- private function partners(array$f):array{$w=["u.user_type='customer'","u.deleted_at IS NULL"];$p=[];$this->date($w,$p,'u.created_at',$f);$this->eq($w,$p,'u.status','status',$f);$this->like($w,$p,'cp.company_name','company',$f);$this->eq($w,$p,'cp.state','state',$f);$this->eq($w,$p,'cp.city','city',$f);$rows=$this->query("SELECT CONCAT_WS(' ',u.first_name,u.last_name) partner_name,COALESCE(cp.company_name,'') company,u.email,COALESCE(cp.mobile,'') mobile,COALESCE(cp.state,'') state,COALESCE(cp.city,'') city,u.status,DATE_FORMAT(u.created_at,'%Y-%m-%d') registered_at FROM users u LEFT JOIN customer_profiles cp ON cp.user_id=u.id WHERE ".implode(' AND ',$w).' ORDER BY u.created_at DESC LIMIT 10000',$p);return$rows;}
+ private function partners(array$f):array{
+  $w=["u.user_type='customer'","u.deleted_at IS NULL"];$p=[];
+  $this->date($w,$p,'u.created_at',$f);
+  $this->eq($w,$p,'u.status','status',$f);
+  $this->like($w,$p,'cp.company_name','company',$f);
+  $this->eq($w,$p,'cp.state','state',$f);
+  $this->eq($w,$p,'cp.city','city',$f);
+
+  $hasEnhancements=$this->hasColumn('customer_profiles','mou_status');
+  $hasTurnovers=$this->hasTable('partner_turnovers');
+  $hasReviews=$this->hasTable('partner_reviews');
+  $prevFy=\App\Services\FinancialYearService::previous();
+  $currFy=\App\Services\FinancialYearService::current();
+
+  if(($companyType=trim((string)($f['company_type']??'')))!==''&&\App\Config\PartnerOptions::isValidCompanyType($companyType)){
+   $expr="LOWER(REPLACE(REPLACE(TRIM(COALESCE(cp.business_type,'')),' ','_'),'-','_'))";
+   if($companyType==='other'){$w[]="TRIM(COALESCE(cp.business_type,''))<>'' AND (LOWER(TRIM(cp.business_type))='other' OR LOWER(TRIM(cp.business_type)) LIKE 'other:%' OR {$expr} NOT IN ('government','ngo','semi_government','trust','private'))";}
+   else{$w[]="{$expr}=:company_type";$p['company_type']=$companyType;}
+  }
+  if($hasEnhancements){
+   if(($mou=trim((string)($f['mou_status']??'')))!==''&&array_key_exists($mou,\App\Config\PartnerOptions::MOU_STATUSES)){$w[]="COALESCE(NULLIF(cp.mou_status,''),'not_signed')=:mou_status";$p['mou_status']=$mou;}
+   if(($pw=trim((string)($f['mou_pending_with']??'')))!==''&&array_key_exists($pw,\App\Config\PartnerOptions::MOU_PENDING_WITH)){$w[]='cp.mou_pending_with=:mou_pending_with';$p['mou_pending_with']=$pw;}
+   if(($ryFrom=\App\Config\PartnerOptions::normalizeRegistrationYear($f['reg_year_from']??null))!==null){$w[]='cp.organization_registration_year>=:reg_year_from';$p['reg_year_from']=$ryFrom;}
+   if(($ryTo=\App\Config\PartnerOptions::normalizeRegistrationYear($f['reg_year_to']??null))!==null){$w[]='cp.organization_registration_year<=:reg_year_to';$p['reg_year_to']=$ryTo;}
+  }
+
+  $extraCols=$hasEnhancements
+   ?", COALESCE(cp.organization_registration_year,'') AS org_registration_year, COALESCE(NULLIF(cp.mou_status,''),'not_signed') AS mou_status_raw, COALESCE(cp.mou_pending_with,'') AS mou_pending_with_raw, COALESCE(cp.mou_pending_reason,'') AS mou_pending_reason, cp.udyam_rating"
+   :", '' AS org_registration_year, 'not_signed' AS mou_status_raw, '' AS mou_pending_with_raw, '' AS mou_pending_reason, NULL AS udyam_rating";
+  $turnoverCols=$hasTurnovers
+   ?", (SELECT pt.amount FROM partner_turnovers pt WHERE pt.customer_id=u.id AND pt.financial_year=".$this->db->quote($prevFy)." LIMIT 1) AS prev_amount
+     , (SELECT pt.amount FROM partner_turnovers pt WHERE pt.customer_id=u.id AND pt.financial_year=".$this->db->quote($currFy)." LIMIT 1) AS curr_amount"
+   :", NULL AS prev_amount, NULL AS curr_amount";
+  $reviewCol=$hasReviews
+   ?", (SELECT pr.review_reason FROM partner_reviews pr WHERE pr.customer_id=u.id ORDER BY pr.reviewed_at DESC, pr.id DESC LIMIT 1) AS rating_reason"
+   :", '' AS rating_reason";
+
+  $rows=$this->query("SELECT CONCAT_WS(' ',u.first_name,u.last_name) partner_name,COALESCE(cp.company_name,'') company,COALESCE(cp.business_type,'') raw_company_type,u.email,COALESCE(cp.mobile,'') mobile,COALESCE(cp.state,'') state,COALESCE(cp.city,'') city,u.status,DATE_FORMAT(u.created_at,'%Y-%m-%d') registered_at{$extraCols}{$turnoverCols}{$reviewCol} FROM users u LEFT JOIN customer_profiles cp ON cp.user_id=u.id WHERE ".implode(' AND ',$w).' ORDER BY u.created_at DESC LIMIT 10000',$p);
+
+  foreach($rows as&$row){
+   $row['company_type']=\App\Config\PartnerOptions::companyTypeLabel((string)($row['raw_company_type']??''));
+   $row['mou_status']=\App\Config\PartnerOptions::mouPillLabel((string)($row['mou_status_raw']??'not_signed'));
+   $row['mou_pending_with']=\App\Config\PartnerOptions::mouPendingWithLabel((string)($row['mou_pending_with_raw']??''));
+   $row['previous_fy_turnover']=$row['prev_amount']!==null?\App\Services\FinancialYearService::formatInr($row['prev_amount']):'';
+   $row['current_fy_turnover']=$row['curr_amount']!==null?\App\Services\FinancialYearService::formatInr($row['curr_amount']):'';
+   $row['udyam_rating']=isset($row['udyam_rating'])&&$row['udyam_rating']!==null?number_format((float)$row['udyam_rating'],1).' / 5':'';
+   unset($row['raw_company_type'],$row['mou_status_raw'],$row['mou_pending_with_raw'],$row['prev_amount'],$row['curr_amount']);
+  }
+  unset($row);
+  return$rows;
+ }
  private function subscriptions(array$f):array{$w=["u.user_type='customer'","u.deleted_at IS NULL"];$p=[];$this->date($w,$p,'cs.created_at',$f);$this->eq($w,$p,'cs.status','status',$f);if(($f['plan_id']??'')!==''){$w[]='cs.plan_id=:plan_id';$p['plan_id']=(int)$f['plan_id'];}if(($f['customer_id']??'')!==''){$w[]='cs.customer_id=:customer_id';$p['customer_id']=(int)$f['customer_id'];}$payment="COALESCE((SELECT MAX(ci.status) FROM customer_invoices ci WHERE ci.subscription_id=cs.id),'not_invoiced')";if(($f['payment_status']??'')!==''){$w[].=" {$payment}=:payment_status";$p['payment_status']=$f['payment_status'];}return$this->query("SELECT COALESCE(NULLIF(cp.company_name,''),CONCAT_WS(' ',u.first_name,u.last_name)) company,u.email,sp.name plan,sp.billing_cycle,cs.status,cs.amount,COALESCE(cs.starts_at,'') starts_at,COALESCE(cs.expires_at,'') expires_at,{$payment} payment_status,DATE_FORMAT(cs.created_at,'%Y-%m-%d') created_at FROM customer_subscriptions cs JOIN users u ON u.id=cs.customer_id JOIN subscription_plans sp ON sp.id=cs.plan_id LEFT JOIN customer_profiles cp ON cp.user_id=u.id WHERE ".implode(' AND ',$w).' ORDER BY cs.created_at DESC LIMIT 10000',$p);}
  private function tenders(array$f,string$type):array{$w=["ar.module='tenders'","ar.deleted_at IS NULL"];$p=[];$kind="LOWER(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(ar.data,'$.type')),'tender'))";$w[]=$type==='tender'?"{$kind}='tender'":"{$kind} IN ('notice','corrigendum')";$this->date($w,$p,'ar.created_at',$f);$status=TenderStatus::expression('ar.');$this->eq($w,$p,$status,'status',$f);$closing="COALESCE(JSON_UNQUOTE(JSON_EXTRACT(ar.data,'$.closing_date')),'')";
   $view=$f['view']??'latest';$order=in_array($view,['latest','deadline','ongoing'],true)?"{$closing} ASC,ar.created_at DESC":"{$closing} DESC,ar.created_at DESC";

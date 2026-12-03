@@ -26,6 +26,7 @@ $router->get('/customer/tenders/{id}', [PortalController::class,'tender']);
 $router->get('/customer/search', [PortalController::class,'search']);
 $router->get('/customer/profile', [PortalController::class,'profile']);
 $router->post('/customer/profile', [PortalController::class,'updateProfile']);
+$router->post('/customer/profile/turnover', [PortalController::class,'saveTurnover']);
 $router->get('/customer/plans', [PortalController::class,'plans']);
 $router->get('/customer/subscription', [PortalController::class,'subscription']);
 $router->post('/customer/subscription/request', [PortalController::class,'requestSubscriptionAction']);
@@ -41,6 +42,7 @@ $router->get('/customer/applications', [PortalController::class,'applications'])
 $router->get('/customer/applications/{id}', [PortalController::class,'application']);
 $router->get('/customer/documents', [PortalController::class,'documents']);
 $router->post('/customer/documents/upload', [PortalController::class,'uploadDocument']);
+$router->get('/customer/documents/{id}/view', [PortalController::class,'viewDocument']);
 $router->get('/customer/documents/{id}/download', [PortalController::class,'downloadDocument']);
 $router->post('/customer/documents/{id}/delete', [PortalController::class,'deleteDocument']);
 $router->get('/customer/notifications', [PortalController::class,'notifications']);

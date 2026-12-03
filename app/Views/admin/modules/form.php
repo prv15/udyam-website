@@ -15,6 +15,9 @@ if ($module === 'customers') {
     );
     $values['company_type'] = $extractedCompanyType['company_type'];
     $values['company_type_other'] = $extractedCompanyType['company_type_other'];
+    if (($values['previous_fy_turnover'] ?? '') !== '' && is_numeric(str_replace(',', '', (string) $values['previous_fy_turnover']))) {
+        $values['previous_fy_turnover'] = \App\Services\FinancialYearService::formatInr($values['previous_fy_turnover'], false);
+    }
 }
 $isEdit = $mode === 'edit';
 $action = $isEdit ? '/admin/' . $module . '/update/' . $record['id'] : '/admin/' . $module . '/store';
@@ -41,8 +44,16 @@ $action = $isEdit ? '/admin/' . $module . '/update/' . $record['id'] : '/admin/'
                         <?php endforeach; ?>
                     </select>
                 <?php else: ?>
-                    <input class="form-control" type="<?= htmlspecialchars($field['type']) ?>" id="<?= htmlspecialchars($name) ?>" name="<?= htmlspecialchars($name) ?>" value="<?= htmlspecialchars((string) ($values[$name] ?? '')) ?>" <?= isset($field['maxlength']) ? 'maxlength="' . (int) $field['maxlength'] . '"' : '' ?>>
+                    <?php if ($module === 'customers' && $name === 'previous_fy_turnover'): ?>
+                        <div class="input-group" style="display:flex;align-items:center;gap:0;">
+                            <span style="display:inline-flex;align-items:center;padding:0 12px;height:42px;background:#f8fafc;border:1px solid #cbd5e1;border-right:0;border-radius:8px 0 0 8px;font-weight:600;color:#334155;">₹</span>
+                            <input class="form-control" style="border-radius:0 8px 8px 0;" type="text" inputmode="decimal" id="<?= htmlspecialchars($name) ?>" name="<?= htmlspecialchars($name) ?>" value="<?= htmlspecialchars((string) ($values[$name] ?? '')) ?>" <?= isset($field['maxlength']) ? 'maxlength="' . (int) $field['maxlength'] . '"' : '' ?> <?= isset($field['placeholder']) ? 'placeholder="' . htmlspecialchars((string) $field['placeholder']) . '"' : '' ?>>
+                        </div>
+                    <?php else: ?>
+                        <input class="form-control" type="<?= htmlspecialchars($field['type']) ?>" id="<?= htmlspecialchars($name) ?>" name="<?= htmlspecialchars($name) ?>" value="<?= htmlspecialchars((string) ($values[$name] ?? '')) ?>" <?= isset($field['maxlength']) ? 'maxlength="' . (int) $field['maxlength'] . '"' : '' ?> <?= isset($field['min']) ? 'min="' . (int) $field['min'] . '"' : '' ?> <?= isset($field['max']) ? 'max="' . (int) $field['max'] . '"' : '' ?> <?= isset($field['placeholder']) ? 'placeholder="' . htmlspecialchars((string) $field['placeholder']) . '"' : '' ?>>
+                    <?php endif; ?>
                 <?php endif; ?>
+                <?php if (!empty($field['hint'])): ?><small style="display:block;margin-top:4px;color:#64748b;"><?= htmlspecialchars((string) $field['hint']) ?></small><?php endif; ?>
                 <?php if (isset($errors[$name][0])): ?><div class="invalid-feedback d-block"><?= htmlspecialchars($errors[$name][0]) ?></div><?php endif; ?>
             </div>
             <?php if ($module === 'customers' && $name === 'company_type'): ?>

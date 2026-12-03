@@ -18,6 +18,128 @@ final class PartnerOptions
         'other' => 'Other',
     ];
 
+    public const MOU_STATUSES = [
+        'signed' => 'Signed',
+        'pending' => 'Pending',
+        'not_signed' => 'Not Signed',
+    ];
+
+    public const MOU_PILL_LABELS = [
+        'signed' => 'MOU Signed',
+        'pending' => 'MOU Pending',
+        'not_signed' => 'MOU Not Signed',
+    ];
+
+    public const MOU_PENDING_WITH = [
+        'udyam_ventures' => 'Udyam Ventures',
+        'partner' => 'Partner',
+        'both' => 'Both',
+        'other' => 'Other',
+    ];
+
+    public const RATING_CRITERIA = [
+        'cooperation_rating' => 'Business Cooperation',
+        'behaviour_rating' => 'Professional Behaviour',
+        'payment_rating' => 'Payment Timeliness',
+        'documentation_rating' => 'Documentation & Compliance',
+        'relationship_rating' => 'Overall Relationship',
+    ];
+
+    public const DEFAULT_DOCUMENT_FOLDERS = [
+        ['slug' => 'registration', 'name' => 'Registration Documents', 'sort_order' => 10],
+        ['slug' => 'gst', 'name' => 'GST Documents', 'sort_order' => 20],
+        ['slug' => 'financial', 'name' => 'Financial Documents', 'sort_order' => 30],
+        ['slug' => 'legal', 'name' => 'Legal Documents', 'sort_order' => 40],
+        ['slug' => 'agreements', 'name' => 'Agreements', 'sort_order' => 50],
+        ['slug' => 'mou', 'name' => 'MOU', 'sort_order' => 60],
+        ['slug' => 'other', 'name' => 'Other Documents', 'sort_order' => 70],
+    ];
+
+    public static function normalizeMouStatus(?string $status): string
+    {
+        $raw = strtolower(trim((string) $status));
+        $raw = str_replace([' ', '-'], '_', $raw);
+        if ($raw === 'mou_signed' || $raw === 'signed') {
+            return 'signed';
+        }
+        if ($raw === 'mou_pending' || $raw === 'pending') {
+            return 'pending';
+        }
+
+        return 'not_signed';
+    }
+
+    public static function mouStatusLabel(?string $status): string
+    {
+        return self::MOU_STATUSES[self::normalizeMouStatus($status)] ?? 'Not Signed';
+    }
+
+    public static function mouPillLabel(?string $status): string
+    {
+        return self::MOU_PILL_LABELS[self::normalizeMouStatus($status)] ?? 'MOU Not Signed';
+    }
+
+    public static function normalizePendingWith(?string $value): string
+    {
+        $raw = strtolower(trim((string) $value));
+        $raw = str_replace([' ', '-'], '_', $raw);
+
+        return array_key_exists($raw, self::MOU_PENDING_WITH) ? $raw : '';
+    }
+
+    public static function mouPendingWithLabel(?string $value): string
+    {
+        $key = self::normalizePendingWith($value);
+
+        return $key !== '' ? (self::MOU_PENDING_WITH[$key] ?? '') : '';
+    }
+
+    public static function normalizeRegistrationYear(mixed $value): ?int
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+        $clean = trim((string) $value);
+        if (preg_match('/^\d{4}$/', $clean) !== 1) {
+            return null;
+        }
+        $year = (int) $clean;
+        $maxYear = (int) date('Y');
+        if ($year < 1800 || $year > $maxYear) {
+            return null;
+        }
+
+        return $year;
+    }
+
+    public static function folderSlugForLegacyCategory(?string $category, ?string $docType = null): string
+    {
+        $combined = strtolower(trim((string) $category . ' ' . (string) $docType));
+        if ($combined === '') {
+            return 'other';
+        }
+        if (str_contains($combined, 'mou')) {
+            return 'mou';
+        }
+        if (str_contains($combined, 'agreement') || str_contains($combined, 'contract')) {
+            return 'agreements';
+        }
+        if (str_contains($combined, 'gst') || str_contains($combined, 'tax') || str_contains($combined, 'tds') || str_contains($combined, 'pan')) {
+            return 'gst';
+        }
+        if (str_contains($combined, 'financ') || str_contains($combined, 'audit') || str_contains($combined, 'balance') || str_contains($combined, 'turnover') || str_contains($combined, 'bank') || str_contains($combined, 'invoice')) {
+            return 'financial';
+        }
+        if (str_contains($combined, 'regist') || str_contains($combined, 'incorp') || str_contains($combined, 'kyc') || str_contains($combined, 'certificate') || str_contains($combined, 'msme') || str_contains($combined, 'udyam')) {
+            return 'registration';
+        }
+        if (str_contains($combined, 'legal') || str_contains($combined, 'compliance') || str_contains($combined, 'license') || str_contains($combined, 'trust') || str_contains($combined, 'society')) {
+            return 'legal';
+        }
+
+        return 'other';
+    }
+
     public static function companyTypes(): array
     {
         return self::COMPANY_TYPES;

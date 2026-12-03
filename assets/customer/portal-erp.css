@@ -4,3 +4,67 @@
 .support-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(260px,.75fr);gap:17px;margin-bottom:17px}.support-form-card,.support-guidance{padding:21px}.support-form-card .card-heading>svg{width:32px;height:32px;padding:8px;border-radius:10px;color:var(--violet);background:#efedff}.portal-form{display:flex;flex-direction:column;gap:12px}.portal-form label{display:flex;flex-direction:column;gap:5px;color:var(--ink);font-size:10px;font-weight:700}.portal-form input,.portal-form select,.portal-form textarea{width:100%;padding:10px 11px;border:1px solid var(--line);border-radius:9px;color:var(--ink);background:#fff;font:11px Inter,sans-serif}.portal-form textarea{min-height:115px;resize:vertical}.portal-form .primary-action{align-self:flex-start}.support-guidance{background:linear-gradient(145deg,#faf9ff,#f5f7ff)}.support-guidance-icon{display:grid;width:42px;height:42px;place-items:center;border-radius:12px;color:#fff;background:linear-gradient(135deg,#3159d6,#6849df)}.support-guidance h3{margin:15px 0 5px;color:var(--ink);font-size:16px}.support-guidance p{margin:0;color:var(--muted);font-size:10px;line-height:1.65}.support-guidance ul{display:flex;flex-direction:column;gap:10px;margin:17px 0 0;padding:0;list-style:none}.support-guidance li{display:flex;align-items:center;gap:8px;color:#485570;font-size:10px}.support-guidance li svg{width:14px;color:var(--violet)}.support-history .portal-list em{display:block;margin-top:4px;color:#53617c;font-size:9px;font-style:normal;line-height:1.5}
 @media(max-width:760px){.support-grid{grid-template-columns:1fr}.support-form-card,.support-guidance{padding:17px}.portal-form .primary-action{width:100%;justify-content:center}}
 .subscription-days span{margin-top:4px;color:var(--muted);font-size:8px;text-transform:uppercase}
+
+/* Turnover & Windows Folder Explorer in Customer Portal */
+.portal-turnover-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px;margin-bottom:17px}
+.portal-turnover-tile{padding:18px 20px}
+.portal-turnover-tile>span{display:block;color:var(--violet);font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.08em}
+.portal-turnover-tile>small{display:block;margin-top:4px;color:var(--muted);font-size:12px;font-weight:600}
+.portal-turnover-tile>strong{display:block;margin-top:8px;color:var(--ink);font-size:21px;font-weight:800}
+.portal-turnover-grid{display:grid;grid-template-columns:minmax(260px,.85fr) minmax(0,1.15fr);gap:17px;align-items:start}
+.portal-turnover-table{width:100%;border-collapse:collapse;font-size:12px}
+.portal-turnover-table th{padding:9px 8px;border-bottom:1px solid var(--line);color:var(--muted);font-size:10px;text-transform:uppercase;text-align:left}
+.portal-turnover-table td{padding:11px 8px;border-bottom:1px solid #f1f5f9;color:var(--ink)}
+
+.portal-win-docs-shell{padding:20px 22px;border:1px solid var(--line);border-radius:16px;background:#fff}
+.portal-win-docs-header{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:18px}
+.portal-win-docs-header h2{margin:0;color:var(--ink);font-size:20px;font-weight:800}
+.portal-win-docs-header p{margin:4px 0 0;color:var(--muted);font-size:11.5px}
+.portal-win-docs-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.portal-win-search{position:relative;display:flex;align-items:center}
+.portal-win-search svg{position:absolute;left:11px;width:14px;height:14px;color:#94a3b8}
+.portal-win-search input{width:220px;height:38px;padding:0 26px 0 33px;border:1px solid var(--line);border-radius:10px;background:#f8fafc;font-size:12px;color:var(--ink)}
+.portal-win-search a{position:absolute;right:9px;color:var(--muted);text-decoration:none;font-size:16px}
+.portal-win-upload-btn{display:inline-flex;align-items:center;gap:6px;height:38px;padding:0 16px;border:0;border-radius:10px;background:#0d9488;color:#fff;font-size:12px;font-weight:750;cursor:pointer}
+.portal-win-upload-btn:hover{background:#0f766e}
+.portal-win-upload-btn svg{width:15px;height:15px}
+.portal-win-layout{display:grid;grid-template-columns:245px minmax(0,1fr);gap:18px;align-items:start}
+.portal-win-sidebar{padding:10px;border:1px solid var(--line);border-radius:14px;display:flex;flex-direction:column;gap:3px;background:#fff}
+.portal-win-folder{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 11px;border-radius:9px;color:#334155;font-size:12.5px;font-weight:600;text-decoration:none}
+.portal-win-folder>span{display:inline-flex;align-items:center;gap:8px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.portal-win-folder svg{width:15px;height:15px;color:#64748b;flex:0 0 auto}
+.portal-win-folder b{color:#94a3b8;font-size:11.5px;font-weight:650}
+.portal-win-folder:hover{background:#f8fafc}
+.portal-win-folder.is-active{background:#ecfdf5;color:#0f766e;font-weight:700}
+.portal-win-folder.is-active svg,.portal-win-folder.is-active b{color:#0f766e}
+.portal-win-breadcrumb{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 14px;margin-bottom:13px;border:1px solid var(--line);border-radius:10px;background:#f8fafc;font-size:12px;color:var(--ink)}
+.portal-win-breadcrumb span{display:inline-flex;align-items:center;gap:6px}
+.portal-win-breadcrumb svg{width:15px;height:15px;color:#0f766e}
+.portal-win-breadcrumb a{color:#0f766e;font-weight:700;text-decoration:none}
+.portal-win-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
+.portal-win-card{display:flex;flex-direction:column;gap:9px;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:#fff}
+.portal-win-card-top{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px}
+.portal-win-doc-icon{display:grid;width:36px;height:36px;place-items:center;border-radius:10px;background:#f1f5f9;color:#475569}
+.portal-win-doc-icon svg{width:17px;height:17px}
+.portal-win-doc-title{overflow:hidden;color:var(--ink);font-size:13.5px;font-weight:700;text-overflow:ellipsis;white-space:nowrap}
+.portal-win-doc-actions{display:inline-flex;align-items:center;gap:4px}
+.portal-win-doc-actions a,.portal-win-doc-actions button{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:7px;background:transparent;color:#475569;cursor:pointer;text-decoration:none}
+.portal-win-doc-actions a:hover,.portal-win-doc-actions button:hover{background:#f1f5f9;color:var(--ink)}
+.portal-win-doc-actions button.is-danger{color:#e11d48}
+.portal-win-doc-actions svg{width:15px;height:15px}
+.portal-win-card-meta{display:flex;align-items:center;gap:8px;padding-left:46px}
+.portal-win-pill{display:inline-flex;padding:2px 9px;border-radius:999px;background:#e0f2fe;color:#0369a1;font-size:11px;font-weight:700}
+.portal-win-size{color:#64748b;font-size:11.5px}
+.portal-win-card-footer{display:flex;align-items:center;gap:14px;flex-wrap:wrap;color:#64748b;font-size:11.5px}
+.portal-win-card-footer span{display:inline-flex;align-items:center;gap:5px}
+.portal-win-card-footer svg{width:13px;height:13px;color:#94a3b8}
+.portal-win-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:200px;padding:24px;border:1px dashed var(--line);border-radius:14px;color:var(--muted);text-align:center}
+.portal-win-empty svg{width:28px;height:28px;margin-bottom:8px;color:#94a3b8}
+.portal-win-modal{width:min(480px,94vw);padding:20px 22px;border:1px solid var(--line);border-radius:16px;box-shadow:0 24px 48px rgba(15,23,42,.2)}
+.portal-win-modal::backdrop{background:rgba(15,23,42,.45)}
+.portal-win-modal-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;padding-bottom:10px;border-bottom:1px solid #f1f5f9}
+.portal-win-modal-head h3{margin:0;font-size:16px;color:var(--ink)}
+.portal-win-modal-head button{border:0;background:none;font-size:22px;color:var(--muted);cursor:pointer}
+.portal-win-modal-foot{display:flex;justify-content:flex-end;gap:9px;margin-top:6px}
+@media(max-width:900px){.portal-win-layout,.portal-turnover-grid{grid-template-columns:1fr}}
+@media(max-width:760px){.portal-turnover-cards,.portal-win-grid{grid-template-columns:1fr}.portal-win-card-meta{padding-left:0}.portal-win-search input{width:100%}}

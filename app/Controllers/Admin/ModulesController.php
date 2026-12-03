@@ -36,7 +36,10 @@ final class ModulesController extends AdminController
         if ($companyType !== '' && !\App\Config\PartnerOptions::isValidCompanyType($companyType)) {
             $companyType = '';
         }
-        $partnerFilters=['search'=>$search,'state'=>$this->request->string('state'),'turnover'=>$this->request->string('turnover'),'company_type'=>$companyType];
+        $partnerFilters = $module === 'customers' ? $this->partnerFilters($search, $companyType) : [];
+        $canViewRating = $this->permissions->can($this->shared['user'], 'customers', 'view_rating');
+        $canViewMouReasons = $this->permissions->can($this->shared['user'], 'customers', 'view_mou_reasons');
+        $canExport = $this->permissions->can($this->shared['user'], $module, 'export');
         $total=$module==='tenders'?$this->records->tendersTotal($tenderFilters):($module==='customers'?$this->records->partnersTotal($partnerFilters):$this->records->total($module,$search));
         $pages=max(1,(int)ceil($total/$perPage));$page=min($page,$pages);
         $this->render('modules/index', [
@@ -45,7 +48,148 @@ final class ModulesController extends AdminController
             'total' => $total, 'page' => $page, 'perPage' => $perPage, 'search' => $search,
             'tenderFilters'=>$tenderFilters,'tenderFilterOptions'=>$module==='tenders'?$this->records->tenderFilterOptions():[],
             'partnerFilters'=>$partnerFilters,'partnerFilterOptions'=>$module==='customers'?$this->records->partnerFilterOptions():[],
+            'canViewRating' => $canViewRating,
+            'canViewMouReasons' => $canViewMouReasons,
+            'canExport' => $canExport,
         ]);
+    }
+
+    public function exportModule(string $module, string $format): never
+    {
+        if ($module === 'tenders') {
+            $this->exportTenders($format);
+        }
+        if ($module !== 'customers') {
+            $this->abort404();
+        }
+        $this->requirePermission('customers', 'export');
+        $format = strtolower($format);
+        if (!in_array($format, ['xlsx', 'pdf'], true)) {
+            $this->abort404();
+        }
+
+        $filters = $this->partnerFilters($this->request->string('search'), $this->request->string('company_type'));
+        $rows = $this->records->exportPartners($filters);
+        $user = $this->shared['user'];
+        $canViewRating = $this->permissions->can($user, 'customers', 'view_rating');
+        $canViewRatingHistory = $this->permissions->can($user, 'customers', 'view_rating_history');
+        $canViewMouReasons = $this->permissions->can($user, 'customers', 'view_mou_reasons');
+
+        $prevFy = \App\Services\FinancialYearService::previous();
+        $currFy = \App\Services\FinancialYearService::current();
+
+        $columns = [
+            'company' => 'Company',
+            'mou_status_label' => 'MOU Status',
+            'mou_pending_with_label' => 'Pending With',
+            'partner_name' => 'Contact Person',
+            'email' => 'Email',
+            'phone' => 'Phone',
+            'company_type_label' => 'Company Type',
+            'reg_year' => 'Organization Registration Year',
+            'prev_fy_turnover' => "Previous FY Turnover ({$prevFy})",
+            'curr_fy_turnover' => "Current FY Turnover ({$currFy})",
+            'state' => 'State',
+            'status' => 'Status',
+        ];
+        if ($canViewMouReasons) {
+            $columns['mou_pending_reason'] = 'MOU Pending Reason';
+        }
+        if ($canViewRating) {
+            $columns['udyam_rating_label'] = 'Overall Udyam Rating';
+        }
+        if ($canViewRating && $canViewRatingHistory) {
+            $columns['rating_reason'] = 'Rating Reason';
+        }
+
+        $exportRows = [];
+        foreach ($rows as $record) {
+            $mouStatus = \App\Config\PartnerOptions::normalizeMouStatus((string) ($record['mou_status'] ?? 'not_signed'));
+            $regYear = \App\Config\PartnerOptions::normalizeRegistrationYear($record['organization_registration_year'] ?? null);
+            $row = [
+                'company' => trim((string) ($record['company_name'] ?? $record['company'] ?? '')) ?: 'Company not provided',
+                'mou_status_label' => \App\Config\PartnerOptions::mouPillLabel($mouStatus),
+                'mou_pending_with_label' => \App\Config\PartnerOptions::mouPendingWithLabel((string) ($record['mou_pending_with'] ?? '')),
+                'partner_name' => trim((string) ($record['contact_person'] ?? $record['title'] ?? '')),
+                'email' => (string) ($record['user_email'] ?? $record['email'] ?? ''),
+                'phone' => (string) ($record['mobile'] ?? $record['phone'] ?? ''),
+                'company_type_label' => \App\Config\PartnerOptions::companyTypeLabel((string) ($record['company_type'] ?? ''), (string) ($record['company_type_other'] ?? '')),
+                'reg_year' => $regYear !== null ? (string) $regYear : '',
+                'prev_fy_turnover' => isset($record['previous_fy_amount']) && $record['previous_fy_amount'] !== null ? \App\Services\FinancialYearService::formatInr($record['previous_fy_amount']) : '',
+                'curr_fy_turnover' => isset($record['current_fy_amount']) && $record['current_fy_amount'] !== null ? \App\Services\FinancialYearService::formatInr($record['current_fy_amount']) : '',
+                'state' => (string) ($record['state'] ?? ''),
+                'status' => ucfirst((string) ($record['user_status'] ?? $record['status'] ?? '')),
+            ];
+            if ($canViewMouReasons) {
+                $row['mou_pending_reason'] = (string) ($record['mou_pending_reason'] ?? '');
+            }
+            if ($canViewRating) {
+                $row['udyam_rating_label'] = isset($record['udyam_rating']) && $record['udyam_rating'] !== null ? number_format((float) $record['udyam_rating'], 1) . ' / 5' : '';
+            }
+            if ($canViewRating && $canViewRatingHistory) {
+                $row['rating_reason'] = (string) ($record['latest_review_reason'] ?? '');
+            }
+            $exportRows[] = $row;
+        }
+
+        (new \App\Services\AuditService(\App\Config\Database::connection()))->log(
+            (int) ($user['id'] ?? 0),
+            'partners_exported',
+            'customers',
+            null,
+            null,
+            ['format' => $format, 'filters' => $filters]
+        );
+
+        $exporter = new \App\Services\ExportService();
+        $exporter->download(
+            $format,
+            'Partners Directory',
+            $columns,
+            $exportRows,
+            array_filter([
+                'Search' => $filters['search'],
+                'Company Type' => $filters['company_type'],
+                'MOU Status' => $filters['mou_status'],
+                'Pending With' => $filters['pending_with'],
+                'Reg. Year' => $filters['reg_year'],
+                'Reg. Year From' => $filters['reg_year_from'],
+                'Reg. Year To' => $filters['reg_year_to'],
+                'State' => $filters['state'],
+                'Turnover' => $filters['turnover'],
+            ]),
+            'udyam-partners-' . date('Y-m-d'),
+            trim((string) ($user['first_name'] ?? '') . ' ' . (string) ($user['last_name'] ?? '')) ?: 'Administrator'
+        );
+    }
+
+    private function partnerFilters(string $search, string $companyType): array
+    {
+        if ($companyType !== '' && !\App\Config\PartnerOptions::isValidCompanyType($companyType)) {
+            $companyType = '';
+        }
+        $mouStatus = $this->request->string('mou_status');
+        if ($mouStatus !== '' && !array_key_exists($mouStatus, \App\Config\PartnerOptions::MOU_STATUSES)) {
+            $mouStatus = '';
+        }
+        $pendingWith = $this->request->string('pending_with');
+        if ($pendingWith !== '' && !array_key_exists($pendingWith, \App\Config\PartnerOptions::MOU_PENDING_WITH)) {
+            $pendingWith = '';
+        }
+        $canViewRating = $this->permissions->can($this->shared['user'], 'customers', 'view_rating');
+        return [
+            'search' => $search,
+            'state' => $this->request->string('state'),
+            'turnover' => $this->request->string('turnover'),
+            'company_type' => $companyType,
+            'mou_status' => $mouStatus,
+            'pending_with' => $pendingWith,
+            'reg_year' => $this->request->string('reg_year'),
+            'reg_year_from' => $this->request->string('reg_year_from'),
+            'reg_year_to' => $this->request->string('reg_year_to'),
+            'rating_min' => $canViewRating ? $this->request->string('rating_min') : '',
+            'rating_max' => $canViewRating ? $this->request->string('rating_max') : '',
+        ];
     }
 
     public function create(string $module): void
@@ -178,7 +322,10 @@ final class ModulesController extends AdminController
         $this->csrf();
         [$data, $errors] = $this->validatedData($definition);
         if ($module === 'tenders') $data = $this->normalizeTenderData($data);
-        if ($module === 'customers') $data = $this->normalizeCustomerData($data);
+        if ($module === 'customers') {
+            $data = $this->normalizeCustomerData($data);
+            $data['joined_at'] = date('Y-m-d H:i:s');
+        }
         if ($errors !== []) {
             Session::set('errors', $errors);
             Session::set('old', $data);
@@ -193,6 +340,7 @@ final class ModulesController extends AdminController
         ]);
         if ($module === 'customers') {
             $this->customerPortal->syncCustomerProfileFromRecord($recordId, $data);
+            $this->customerPortal->syncCustomerEnhancementsFromAdminForm($recordId, $data, (int) (Session::get('user')['id'] ?? 0), 'create');
         }
         if (in_array($module, ['applications','documents','notifications'], true)) {
             $this->customerPortal->bridgeLegacyRecord($module,$recordId,$data,$this->validStatus($module));
@@ -206,6 +354,9 @@ final class ModulesController extends AdminController
         $record = $this->records->findForModule($module, $id);
         if ($record === null) {
             $this->abort404();
+        }
+        if ($module === 'customers') {
+            $record = $this->customerPortal->hydrateAdminCustomerRecord($record);
         }
         $this->render('modules/form', [
             'title' => 'Edit ' . $definition['singular'], 'module' => $module,
@@ -228,6 +379,9 @@ final class ModulesController extends AdminController
             if (!empty($existingRecord['user_id'])) {
                 $data['user_id'] = (int) $existingRecord['user_id'];
             }
+            if (!empty($existingRecord['joined_at'])) {
+                $data['joined_at'] = (string) $existingRecord['joined_at'];
+            }
             $data = $this->normalizeCustomerData($data);
         }
         if ($errors !== []) {
@@ -244,6 +398,7 @@ final class ModulesController extends AdminController
         ]);
         if ($module === 'customers') {
             $this->customerPortal->syncCustomerProfileFromRecord($id, $data);
+            $this->customerPortal->syncCustomerEnhancementsFromAdminForm($id, $data, (int) (Session::get('user')['id'] ?? 0), 'update');
         }
         $this->customerPortal->syncLegacyRecord($module,$id,$data,$this->validStatus($module),(int)Session::get('user')['id']);
         $this->redirectSuccess('/admin/' . $module, $definition['singular'] . ' updated successfully.');
@@ -302,6 +457,17 @@ final class ModulesController extends AdminController
             }
             if (isset($field['options']) && $value !== '' && !array_key_exists($value, $field['options'])) {
                 $errors[$name][] = $field['label'] . ' contains an invalid value.';
+            }
+            if ($name === 'organization_registration_year' && $value !== '') {
+                $regYear = \App\Config\PartnerOptions::normalizeRegistrationYear($value);
+                if ($regYear === null) {
+                    $errors[$name][] = 'Enter a valid 4-digit registration year between 1800 and ' . date('Y') . ' (cannot be a future year).';
+                }
+            }
+            if ($name === 'previous_fy_turnover' && $value !== '') {
+                if (\App\Services\FinancialYearService::parseAmount($value) === null) {
+                    $errors[$name][] = 'Enter a valid non-negative turnover amount in INR.';
+                }
             }
         }
         return [$data, $errors];
@@ -405,6 +571,18 @@ final class ModulesController extends AdminController
         $data['company_type_other'] = $companyType === 'other'
             ? mb_substr($this->request->string('company_type_other'), 0, 80)
             : '';
+        $regYear = \App\Config\PartnerOptions::normalizeRegistrationYear($data['organization_registration_year'] ?? null);
+        $data['organization_registration_year'] = $regYear !== null ? (string) $regYear : '';
+
+        $amount = \App\Services\FinancialYearService::parseAmount($data['previous_fy_turnover'] ?? null);
+        if ($amount !== null) {
+            $data['previous_fy_turnover'] = number_format($amount, 2, '.', '');
+            $data['previous_fy'] = \App\Services\FinancialYearService::previous();
+            $data['annual_turnover_range'] = \App\Services\FinancialYearService::bucketForAmount($amount);
+        } else {
+            $data['previous_fy_turnover'] = '';
+            $data['previous_fy'] = \App\Services\FinancialYearService::previous();
+        }
         return $data;
     }
 }

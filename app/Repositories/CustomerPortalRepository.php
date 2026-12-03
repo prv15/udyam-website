@@ -8,18 +8,43 @@ use PDO;
 
 final class CustomerPortalRepository
 {
+    private array $tableCache = [];
+    private array $columnCache = [];
+
     public function __construct(private readonly PDO $db)
     {
     }
 
+    public function hasTable(string $table): bool
+    {
+        if (array_key_exists($table, $this->tableCache)) {
+            return $this->tableCache[$table];
+        }
+        $statement = $this->db->prepare('SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?');
+        $statement->execute([$table]);
+        return $this->tableCache[$table] = (int) $statement->fetchColumn() > 0;
+    }
+
+    public function hasColumn(string $table, string $column): bool
+    {
+        $key = $table . '.' . $column;
+        if (array_key_exists($key, $this->columnCache)) {
+            return $this->columnCache[$key];
+        }
+        $statement = $this->db->prepare('SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name=? AND column_name=?');
+        $statement->execute([$table, $column]);
+        return $this->columnCache[$key] = (int) $statement->fetchColumn() > 0;
+    }
+
     public function findCustomerByEmail(string $email): ?array
     {
+        $extra = $this->profileEnhancementSelect();
         $statement = $this->db->prepare(
             "SELECT u.*, p.company_name, p.mobile, p.email_verified_at, p.logo_path,
                     p.profile_photo_path, p.preferred_communication, p.contact_person,
                     p.business_type, p.gst_number, p.pan_number, p.address_line_1,
                     p.address_line_2, p.city, p.state, p.postal_code, p.country, p.annual_turnover_range,
-                    p.customer_record_id
+                    p.customer_record_id{$extra}
              FROM users u
              LEFT JOIN customer_profiles p ON p.user_id = u.id
              WHERE LOWER(u.email) = LOWER(:email) AND u.user_type = 'customer'
@@ -45,6 +70,7 @@ final class CustomerPortalRepository
 
     public function findCustomer(int $id): ?array
     {
+        $extra = $this->profileEnhancementSelect();
         $statement = $this->db->prepare(
             "SELECT u.id, u.first_name, u.last_name, u.email, u.status, u.created_at,
                     p.id AS profile_id, p.customer_record_id, p.company_name, p.mobile,
@@ -53,12 +79,27 @@ final class CustomerPortalRepository
                     p.profile_photo_path, p.contact_person, p.business_type,
                     p.social_links, p.preferred_communication, p.annual_turnover_range, p.email_verified_at,
                     p.last_login_at, p.created_at AS profile_created_at,
-                    p.updated_at AS profile_updated_at
+                    p.updated_at AS profile_updated_at{$extra}
              FROM users u LEFT JOIN customer_profiles p ON p.user_id = u.id
              WHERE u.id = :id AND u.user_type = 'customer' AND u.deleted_at IS NULL LIMIT 1"
         );
         $statement->execute(['id' => $id]);
         return $statement->fetch() ?: null;
+    }
+
+    private function profileEnhancementSelect(): string
+    {
+        $cols = [];
+        foreach ([
+            'organization_registration_year', 'mou_status', 'mou_signed_date',
+            'mou_pending_with', 'mou_pending_reason', 'mou_last_followup_date',
+            'mou_next_followup_date', 'mou_remarks', 'mou_document_id', 'udyam_rating',
+        ] as $column) {
+            if ($this->hasColumn('customer_profiles', $column)) {
+                $cols[] = 'p.' . $column;
+            }
+        }
+        return $cols === [] ? '' : ', ' . implode(', ', $cols);
     }
 
     public function createCustomer(array $data): int
@@ -747,9 +788,52 @@ final class CustomerPortalRepository
         return $this->all("SELECT * FROM customer_payment_orders WHERE provider_order_id IS NOT NULL AND status IN ('created','pending') AND created_at>=DATE_SUB(NOW(),INTERVAL 48 HOUR) ORDER BY updated_at ASC,id ASC LIMIT {$limit}");
     }
 
-    public function documents(int $customerId): array
+    public function documents(int $customerId, bool $includePrivate = false): array
     {
-        return $this->all('SELECT * FROM customer_documents WHERE customer_id=? AND deleted_at IS NULL ORDER BY created_at DESC', [$customerId]);
+        return $this->documentsForWorkspace($customerId, null, '', $includePrivate);
+    }
+
+    public function documentsForWorkspace(int $customerId, ?int $folderId = null, string $search = '', bool $includePrivate = true): array
+    {
+        $hasFolders = $this->hasTable('customer_document_folders') && $this->hasColumn('customer_documents', 'folder_id');
+        $hasVisibility = $this->hasColumn('customer_documents', 'visibility');
+
+        if ($hasFolders) {
+            $this->ensureDefaultFolders($customerId);
+        }
+
+        $sql = $hasFolders
+            ? "SELECT d.*, f.name AS folder_name, f.slug AS folder_slug, f.visibility AS folder_visibility,
+                      COALESCE(NULLIF(CONCAT_WS(' ', up.first_name, up.last_name), ''), IF(d.source='admin','Udyam Ventures','Partner')) AS uploaded_by_name
+               FROM customer_documents d
+               LEFT JOIN customer_document_folders f ON f.id = d.folder_id AND f.customer_id = d.customer_id
+               LEFT JOIN users up ON up.id = d.uploaded_by
+               WHERE d.customer_id = :customer_id AND d.deleted_at IS NULL"
+            : "SELECT d.*, COALESCE(NULLIF(CONCAT_WS(' ', up.first_name, up.last_name), ''), IF(d.source='admin','Udyam Ventures','Partner')) AS uploaded_by_name
+               FROM customer_documents d
+               LEFT JOIN users up ON up.id = d.uploaded_by
+               WHERE d.customer_id = :customer_id AND d.deleted_at IS NULL";
+
+        $params = ['customer_id' => $customerId];
+
+        if (!$includePrivate && $hasVisibility) {
+            $sql .= " AND (d.visibility IS NULL OR d.visibility <> 'private')";
+        }
+        if (!$includePrivate && $hasFolders) {
+            $sql .= " AND (f.id IS NULL OR (f.visibility <> 'private' AND f.is_archived = 0))";
+        }
+        if ($folderId !== null && $folderId > 0 && $hasFolders) {
+            $sql .= ' AND d.folder_id = :folder_id';
+            $params['folder_id'] = $folderId;
+        }
+        $search = trim($search);
+        if ($search !== '') {
+            $sql .= ' AND (d.title LIKE :search OR d.original_name LIKE :search OR d.category LIKE :search)';
+            $params['search'] = '%' . $search . '%';
+        }
+        $sql .= ' ORDER BY d.created_at DESC, d.id DESC';
+
+        return $this->all($sql, $params);
     }
 
     public function tendersForCustomer(int $page=1,int $perPage=10,array $filters=[]): array
@@ -800,6 +884,42 @@ final class CustomerPortalRepository
         if($serviceRequestId&&!$this->one('SELECT id FROM customer_service_requests WHERE id=? AND customer_id=?',[$serviceRequestId,$customerId])){
             throw new \InvalidArgumentException('The selected application does not belong to this customer.');
         }
+
+        $folderId = null;
+        if ($this->hasTable('customer_document_folders') && $this->hasColumn('customer_documents', 'folder_id')) {
+            $this->ensureDefaultFolders($customerId, $customerId);
+            $requestedFolder = (int) ($file['folder_id'] ?? 0);
+            if ($requestedFolder > 0) {
+                $folder = $this->findFolderForCustomer($customerId, $requestedFolder);
+                if ($folder && ($folder['visibility'] ?? 'shared') !== 'private') {
+                    $folderId = (int) $folder['id'];
+                }
+            }
+            if ($folderId === null) {
+                $slug = \App\Config\PartnerOptions::folderSlugForLegacyCategory((string) ($file['category'] ?? 'others'), (string) ($file['document_type'] ?? ''));
+                $folder = $this->one('SELECT id FROM customer_document_folders WHERE customer_id=? AND slug=? LIMIT 1', [$customerId, $slug]);
+                $folderId = $folder ? (int) $folder['id'] : null;
+            }
+        }
+
+        if ($this->hasColumn('customer_documents', 'folder_id') && $this->hasColumn('customer_documents', 'visibility')) {
+            $visibility = (($file['visibility'] ?? 'shared') === 'private') ? 'private' : 'shared';
+            $statement = $this->db->prepare(
+                'INSERT INTO customer_documents
+                 (customer_id,service_request_id,category,folder_id,document_type,title,description,original_name,stored_name,file_path,mime_type,file_size,source,status,visibility,uploaded_by)
+                 VALUES (:customer,:request,:category,:folder_id,:doc_type,:title,:description,:original,:stored,:path,:mime,:size,"customer","uploaded",:visibility,:uploader)'
+            );
+            $statement->execute([
+                'customer'=>$customerId,'request'=>$serviceRequestId ?: null,'category'=>$file['category'],
+                'folder_id'=>$folderId,'doc_type'=>($file['document_type'] ?? null) ?: null,
+                'title'=>$file['title'],'description'=>($file['description'] ?? null) ?: null,
+                'original'=>$file['original_name'],'stored'=>$file['stored_name'],
+                'path'=>$file['file_path'],'mime'=>$file['mime_type'],'size'=>$file['file_size'],
+                'visibility'=>$visibility,'uploader'=>$customerId,
+            ]);
+            return (int) $this->db->lastInsertId();
+        }
+
         $statement = $this->db->prepare(
             'INSERT INTO customer_documents
              (customer_id,service_request_id,category,title,original_name,stored_name,file_path,mime_type,file_size,source,uploaded_by)
@@ -813,12 +933,20 @@ final class CustomerPortalRepository
         return (int) $this->db->lastInsertId();
     }
 
-    public function documentForCustomer(int $customerId, int $documentId): ?array
+    public function documentForCustomer(int $customerId, int $documentId, bool $includePrivate = false): ?array
     {
-        return $this->one(
-            'SELECT * FROM customer_documents WHERE id=? AND customer_id=? AND deleted_at IS NULL LIMIT 1',
-            [$documentId,$customerId]
-        );
+        $sql = 'SELECT d.* FROM customer_documents d';
+        if ($this->hasTable('customer_document_folders') && $this->hasColumn('customer_documents', 'folder_id')) {
+            $sql .= ' LEFT JOIN customer_document_folders f ON f.id = d.folder_id';
+        }
+        $sql .= ' WHERE d.id=? AND d.customer_id=? AND d.deleted_at IS NULL';
+        if (!$includePrivate && $this->hasColumn('customer_documents', 'visibility')) {
+            $sql .= " AND (d.visibility IS NULL OR d.visibility <> 'private')";
+        }
+        if (!$includePrivate && $this->hasTable('customer_document_folders') && $this->hasColumn('customer_documents', 'folder_id')) {
+            $sql .= " AND (f.id IS NULL OR f.visibility <> 'private')";
+        }
+        return $this->one($sql . ' LIMIT 1', [$documentId, $customerId]);
     }
 
     public function deleteOwnDocument(int $customerId, int $documentId): ?string
@@ -948,17 +1076,36 @@ final class CustomerPortalRepository
         $data=json_decode((string)$record['data'],true)?:[];
         $email=(string)($data['email']??'');
         $customer=$email!==''?$this->findCustomerByEmail($email):null;
+        if (!$customer && !empty($data['user_id'])) {
+            $customer = $this->findCustomer((int) $data['user_id']);
+        }
+        if (!$customer) {
+            $linkedId = $this->ensureCustomerProfileForRecord($customerRecordId, array_merge(['title' => $record['title'], 'status' => $record['status']], $data));
+            if ($linkedId !== null) {
+                $customer = $this->findCustomer($linkedId);
+            }
+        }
+        $cid = $customer ? (int) $customer['id'] : 0;
+        $mouDocId = (int) ($customer['mou_document_id'] ?? 0);
+        $mouDocument = ($cid > 0 && $mouDocId > 0) ? $this->documentForCustomer($cid, $mouDocId, true) : null;
         return [
             'record'=>array_merge($record,$data),'customer'=>$customer,
-            'dashboard'=>$customer?$this->dashboard((int)$customer['id']):[],
-            'applications'=>$customer?$this->applications((int)$customer['id']):[],
-            'documents'=>$customer?$this->documents((int)$customer['id']):[],
-            'subscriptions'=>$customer?$this->subscriptions((int)$customer['id']):[],
-            'invoices'=>$customer?$this->invoices((int)$customer['id']):[],
-            'payments'=>$customer?$this->payments((int)$customer['id']):[],
+            'dashboard'=>$cid?$this->dashboard($cid):[],
+            'applications'=>$cid?$this->applications($cid):[],
+            'documents'=>$cid?$this->documents($cid, true):[],
+            'folders'=>$cid?$this->foldersForCustomer($cid, true, false):[],
+            'archivedFolders'=>$cid?$this->foldersForCustomer($cid, true, true):[],
+            'turnoverSummary'=>$cid?$this->turnoverSummary($cid):['current_fy'=>\App\Services\FinancialYearService::current(),'current_amount'=>null,'previous_fy'=>\App\Services\FinancialYearService::previous(),'previous_amount'=>null,'history'=>[]],
+            'turnoverLogs'=>$cid?$this->turnoverLogs($cid):[],
+            'mouLogs'=>$cid?$this->mouLogs($cid):[],
+            'mouDocument'=>$mouDocument,
+            'reviews'=>$cid?$this->reviews($cid):[],
+            'subscriptions'=>$cid?$this->subscriptions($cid):[],
+            'invoices'=>$cid?$this->invoices($cid):[],
+            'payments'=>$cid?$this->payments($cid):[],
             'plans'=>$this->plans(),
-            'activity'=>$customer?$this->activity((int)$customer['id']):[],
-            'notifications'=>$customer?$this->notifications((int)$customer['id']):[],
+            'activity'=>$cid?$this->activity($cid):[],
+            'notifications'=>$cid?$this->notifications($cid):[],
         ];
     }
 
@@ -1219,6 +1366,11 @@ final class CustomerPortalRepository
             $data['business_type'] = \App\Config\PartnerOptions::formatStorageValue($companyType, $companyTypeOther);
         }
         $fields = ['company_name','mobile','gst_number','pan_number','address_line_1','address_line_2','city','state','postal_code','country','contact_person','business_type','annual_turnover_range','preferred_communication'];
+        if (array_key_exists('organization_registration_year', $data) && $this->hasColumn('customer_profiles', 'organization_registration_year')) {
+            $fields[] = 'organization_registration_year';
+            $regYear = \App\Config\PartnerOptions::normalizeRegistrationYear($data['organization_registration_year']);
+            $data['organization_registration_year'] = $regYear;
+        }
         $assignments = [];
         $params = ['id' => $customerId];
         foreach ($fields as $field) {
@@ -1226,7 +1378,8 @@ final class CustomerPortalRepository
             $params[$field] = ($data[$field] ?? null) !== '' ? ($data[$field] ?? null) : null;
         }
         $this->db->prepare('UPDATE customer_profiles SET ' . implode(',', $assignments) . ' WHERE user_id=:id')->execute($params);
-        $profile=$this->one('SELECT customer_record_id,company_name,mobile,state,annual_turnover_range,business_type FROM customer_profiles WHERE user_id=? LIMIT 1',[$customerId]);
+        $extraSelect = $this->hasColumn('customer_profiles', 'organization_registration_year') ? ', organization_registration_year' : '';
+        $profile=$this->one("SELECT customer_record_id,company_name,mobile,state,annual_turnover_range,business_type{$extraSelect} FROM customer_profiles WHERE user_id=? LIMIT 1",[$customerId]);
         if(!empty($profile['customer_record_id'])){
             $record=$this->one('SELECT data FROM admin_records WHERE id=? LIMIT 1',[(int)$profile['customer_record_id']]);$recordData=json_decode((string)($record['data']??''),true)?:[];
             $extracted = \App\Config\PartnerOptions::extractCompanyType((string) ($profile['business_type'] ?? ''));
@@ -1238,6 +1391,9 @@ final class CustomerPortalRepository
                 'company_type'=>$extracted['company_type']!==''?$extracted['company_type']:null,
                 'company_type_other'=>$extracted['company_type_other']!==''?$extracted['company_type_other']:null,
             ]);
+            if (array_key_exists('organization_registration_year', $profile)) {
+                $recordData['organization_registration_year'] = $profile['organization_registration_year'] ?: null;
+            }
             $this->db->prepare('UPDATE admin_records SET data=?,updated_at=NOW() WHERE id=?')->execute([json_encode($recordData,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),(int)$profile['customer_record_id']]);
         }
     }
@@ -1395,10 +1551,19 @@ final class CustomerPortalRepository
             $results[] = ['group' => 'Applications', 'icon' => 'clipboard-list', 'title' => (string) ($row['project_name'] ?: $row['service_title']), 'meta' => (string) $row['application_number'] . ' · ' . ucfirst(str_replace('_', ' ', (string) $row['status'])), 'url' => url('/customer/applications/' . (int) $row['id'])];
         }
 
+        $docVisibilitySql = $this->hasColumn('customer_documents', 'visibility')
+            ? " AND (d.visibility IS NULL OR d.visibility <> 'private')"
+            : '';
+        $docFolderJoin = ($this->hasTable('customer_document_folders') && $this->hasColumn('customer_documents', 'folder_id'))
+            ? ' LEFT JOIN customer_document_folders f ON f.id = d.folder_id'
+            : '';
+        $docFolderSql = $docFolderJoin !== ''
+            ? " AND (f.id IS NULL OR (f.visibility <> 'private' AND f.is_archived = 0))"
+            : '';
         foreach ($this->all(
-            "SELECT id,title,category,status FROM customer_documents
-             WHERE customer_id=? AND deleted_at IS NULL AND title LIKE ? ESCAPE '\\\\'
-             ORDER BY updated_at DESC LIMIT {$per}",
+            "SELECT d.id,d.title,d.category,d.status FROM customer_documents d{$docFolderJoin}
+             WHERE d.customer_id=? AND d.deleted_at IS NULL{$docVisibilitySql}{$docFolderSql} AND d.title LIKE ? ESCAPE '\\\\'
+             ORDER BY d.updated_at DESC LIMIT {$per}",
             [$customerId, $like]
         ) as $row) {
             $results[] = ['group' => 'Documents', 'icon' => 'folder-open', 'title' => (string) $row['title'], 'meta' => ucfirst((string) $row['category']) . ' · ' . ucfirst((string) $row['status']), 'url' => url('/customer/documents')];
@@ -1539,7 +1704,7 @@ final class CustomerPortalRepository
         return [$parts[0], $parts[1] ?? ''];
     }
 
-    private function parseBenefits(string $value): array
+    public function parseBenefits(string $value): array
     {
         $benefits=[];
         foreach(preg_split('/\R/',$value)?:[] as $line){
@@ -1549,5 +1714,790 @@ final class CustomerPortalRepository
             $benefits[]=$description!==''?['title'=>$title,'description'=>$description]:$title;
         }
         return $benefits;
+    }
+
+    public function ensureCustomerProfileForRecord(int $recordId, array $data = []): ?int
+    {
+        $record = $this->one("SELECT * FROM admin_records WHERE id=? AND module='customers' AND deleted_at IS NULL LIMIT 1", [$recordId]);
+        if (!$record) {
+            return null;
+        }
+        $existingData = json_decode((string) ($record['data'] ?? ''), true) ?: [];
+        $merged = array_merge($existingData, $data);
+
+        $userId = (int) ($merged['user_id'] ?? 0);
+        $email = strtolower(trim((string) ($merged['email'] ?? '')));
+        $customer = $userId > 0 ? $this->findCustomer($userId) : null;
+        if (!$customer && $email !== '') {
+            $customer = $this->findCustomerByEmail($email);
+        }
+
+        if (!$customer) {
+            if ($email === '') {
+                return null;
+            }
+            $collision = $this->one('SELECT id, user_type, deleted_at FROM users WHERE LOWER(email)=LOWER(?) LIMIT 1', [$email]);
+            if ($collision) {
+                if (($collision['user_type'] ?? '') !== 'customer') {
+                    return null;
+                }
+                $userId = (int) $collision['id'];
+                if (!empty($collision['deleted_at'])) {
+                    $this->db->prepare("UPDATE users SET deleted_at=NULL, status='active', updated_at=NOW() WHERE id=?")->execute([$userId]);
+                }
+            } else {
+                [$firstName, $lastName] = $this->splitName((string) ($merged['title'] ?? $record['title'] ?? 'Partner'));
+                $randomHash = password_hash(bin2hex(random_bytes(24)), PASSWORD_DEFAULT);
+                $status = ($record['status'] ?? 'active') === 'inactive' ? 'inactive' : 'active';
+                $this->db->prepare(
+                    "INSERT INTO users (first_name, last_name, email, password, user_type, status)
+                     VALUES (?, ?, ?, ?, 'customer', ?)"
+                )->execute([$firstName, $lastName, $email, $randomHash, $status]);
+                $userId = (int) $this->db->lastInsertId();
+            }
+        } else {
+            $userId = (int) $customer['id'];
+        }
+
+        $profile = $this->one('SELECT id FROM customer_profiles WHERE user_id=? LIMIT 1', [$userId]);
+        $businessType = \App\Config\PartnerOptions::formatStorageValue(
+            (string) ($merged['company_type'] ?? ''),
+            (string) ($merged['company_type_other'] ?? '')
+        );
+        $regYear = \App\Config\PartnerOptions::normalizeRegistrationYear($merged['organization_registration_year'] ?? null);
+        if (!$profile) {
+            if ($this->hasColumn('customer_profiles', 'organization_registration_year')) {
+                $this->db->prepare(
+                    'INSERT INTO customer_profiles (user_id, customer_record_id, company_name, mobile, contact_person, state, business_type, annual_turnover_range, organization_registration_year)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                )->execute([
+                    $userId,
+                    $recordId,
+                    ($merged['company'] ?? '') !== '' ? (string) $merged['company'] : null,
+                    ($merged['phone'] ?? '') !== '' ? (string) $merged['phone'] : null,
+                    ($merged['title'] ?? $record['title'] ?? '') !== '' ? (string) ($merged['title'] ?? $record['title']) : null,
+                    ($merged['state'] ?? '') !== '' ? (string) $merged['state'] : null,
+                    $businessType !== '' ? $businessType : null,
+                    ($merged['annual_turnover_range'] ?? '') !== '' ? (string) $merged['annual_turnover_range'] : null,
+                    $regYear,
+                ]);
+            } else {
+                $this->db->prepare(
+                    'INSERT INTO customer_profiles (user_id, customer_record_id, company_name, mobile, contact_person, state, business_type, annual_turnover_range)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+                )->execute([
+                    $userId,
+                    $recordId,
+                    ($merged['company'] ?? '') !== '' ? (string) $merged['company'] : null,
+                    ($merged['phone'] ?? '') !== '' ? (string) $merged['phone'] : null,
+                    ($merged['title'] ?? $record['title'] ?? '') !== '' ? (string) ($merged['title'] ?? $record['title']) : null,
+                    ($merged['state'] ?? '') !== '' ? (string) $merged['state'] : null,
+                    $businessType !== '' ? $businessType : null,
+                    ($merged['annual_turnover_range'] ?? '') !== '' ? (string) $merged['annual_turnover_range'] : null,
+                ]);
+            }
+        } else {
+            $this->db->prepare('UPDATE customer_profiles SET customer_record_id=? WHERE id=?')->execute([$recordId, (int) $profile['id']]);
+        }
+
+        if ((int) ($existingData['user_id'] ?? 0) !== $userId) {
+            $existingData['user_id'] = $userId;
+            if (empty($existingData['joined_at']) && !empty($record['created_at'])) {
+                $existingData['joined_at'] = substr((string) $record['created_at'], 0, 10);
+            }
+            $this->db->prepare('UPDATE admin_records SET data=? WHERE id=?')->execute([
+                json_encode($existingData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                $recordId,
+            ]);
+        }
+
+        return $userId;
+    }
+
+    public function hydrateAdminCustomerRecord(array $record): array
+    {
+        $customer = $this->customerForAdminRecord((int) ($record['id'] ?? 0));
+        if (!$customer && !empty($record['user_id'])) {
+            $customer = $this->findCustomer((int) $record['user_id']);
+        }
+        if ($customer) {
+            if (($record['organization_registration_year'] ?? '') === '' && !empty($customer['organization_registration_year'])) {
+                $record['organization_registration_year'] = (string) $customer['organization_registration_year'];
+            }
+            $summary = $this->turnoverSummary((int) $customer['id']);
+            if ($summary['previous_amount'] !== null) {
+                $record['previous_fy_turnover'] = (string) $summary['previous_amount'];
+            }
+        }
+        return $record;
+    }
+
+    public function syncCustomerEnhancementsFromAdminForm(int $recordId, array $data, int $adminId, string $mode = 'update'): void
+    {
+        $customerId = $this->ensureCustomerProfileForRecord($recordId, $data);
+        if ($customerId === null) {
+            return;
+        }
+
+        if ($this->hasColumn('customer_profiles', 'organization_registration_year')) {
+            $regYear = \App\Config\PartnerOptions::normalizeRegistrationYear($data['organization_registration_year'] ?? null);
+            $this->db->prepare('UPDATE customer_profiles SET organization_registration_year=?, updated_at=NOW() WHERE user_id=?')
+                ->execute([$regYear, $customerId]);
+        }
+
+        $previousFy = \App\Services\FinancialYearService::previous();
+        $amount = \App\Services\FinancialYearService::parseAmount($data['previous_fy_turnover'] ?? null);
+        if ($amount !== null) {
+            $this->upsertTurnover(
+                $customerId,
+                $previousFy,
+                $amount,
+                $adminId > 0 ? $adminId : null,
+                'admin',
+                'INR',
+                $mode === 'create' ? 'Entered during partner creation' : 'Updated via partner edit form'
+            );
+        }
+    }
+
+    public function turnovers(int $customerId): array
+    {
+        if (!$this->hasTable('partner_turnovers')) {
+            return [];
+        }
+        return $this->all(
+            "SELECT t.*, COALESCE(NULLIF(CONCAT_WS(' ', u.first_name, u.last_name), ''), 'System') AS updated_by_name
+             FROM partner_turnovers t
+             LEFT JOIN users u ON u.id = t.updated_by
+             WHERE t.customer_id = ?
+             ORDER BY t.financial_year DESC, t.updated_at DESC",
+            [$customerId]
+        );
+    }
+
+    public function turnoverSummary(int $customerId): array
+    {
+        $currentFy = \App\Services\FinancialYearService::current();
+        $previousFy = \App\Services\FinancialYearService::previous();
+        $history = $this->turnovers($customerId);
+
+        $currentAmount = null;
+        $previousAmount = null;
+        $currentRow = null;
+        $previousRow = null;
+
+        foreach ($history as $row) {
+            $normalized = \App\Services\FinancialYearService::normalize((string) ($row['financial_year'] ?? ''));
+            if ($normalized === $currentFy && $currentRow === null) {
+                $currentRow = $row;
+                $currentAmount = (float) $row['amount'];
+            } elseif ($normalized === $previousFy && $previousRow === null) {
+                $previousRow = $row;
+                $previousAmount = (float) $row['amount'];
+            }
+        }
+
+        return [
+            'current_fy' => $currentFy,
+            'current_amount' => $currentAmount,
+            'current_row' => $currentRow,
+            'previous_fy' => $previousFy,
+            'previous_amount' => $previousAmount,
+            'previous_row' => $previousRow,
+            'history' => $history,
+        ];
+    }
+
+    public function turnoverLogs(int $customerId): array
+    {
+        if (!$this->hasTable('partner_turnover_logs')) {
+            return [];
+        }
+        return $this->all(
+            "SELECT l.*, COALESCE(NULLIF(CONCAT_WS(' ', u.first_name, u.last_name), ''), IF(l.source='customer','Partner','Udyam Admin')) AS updated_by_name
+             FROM partner_turnover_logs l
+             LEFT JOIN users u ON u.id = l.updated_by
+             WHERE l.customer_id = ?
+             ORDER BY l.created_at DESC, l.id DESC
+             LIMIT 100",
+            [$customerId]
+        );
+    }
+
+    public function upsertTurnover(
+        int $customerId,
+        string $financialYear,
+        float $amount,
+        ?int $actorId,
+        string $source = 'admin',
+        string $currency = 'INR',
+        ?string $notes = null
+    ): void {
+        if (!$this->hasTable('partner_turnovers')) {
+            throw new \RuntimeException('Turnover tracking table is not installed yet. Please run the Partner Management database update.');
+        }
+
+        $fy = \App\Services\FinancialYearService::normalize($financialYear);
+        if ($fy === null) {
+            throw new \InvalidArgumentException('Please specify a valid financial year.');
+        }
+        $startYear = \App\Services\FinancialYearService::startYear($fy);
+        if ($startYear === null || $startYear > \App\Services\FinancialYearService::currentStartYear()) {
+            throw new \InvalidArgumentException('Future financial years cannot be entered yet.');
+        }
+        if ($amount < 0) {
+            throw new \InvalidArgumentException('Turnover amount cannot be negative.');
+        }
+
+        $amount = round($amount, 2);
+        $currency = strtoupper(trim($currency)) ?: 'INR';
+        $notes = $notes !== null ? mb_substr(trim($notes), 0, 500) : null;
+        if ($notes === '') {
+            $notes = null;
+        }
+
+        $existing = $this->one(
+            'SELECT id, amount FROM partner_turnovers WHERE customer_id=? AND financial_year=? LIMIT 1',
+            [$customerId, $fy]
+        );
+        $previousAmount = $existing !== null ? round((float) $existing['amount'], 2) : null;
+        $changed = $previousAmount === null || abs($previousAmount - $amount) > 0.009;
+
+        $this->db->prepare(
+            'INSERT INTO partner_turnovers (customer_id, financial_year, amount, currency, notes, updated_by)
+             VALUES (:customer_id, :fy, :amount, :currency, :notes, :updated_by)
+             ON DUPLICATE KEY UPDATE
+                amount = VALUES(amount),
+                currency = VALUES(currency),
+                notes = COALESCE(VALUES(notes), notes),
+                updated_by = VALUES(updated_by),
+                updated_at = NOW()'
+        )->execute([
+            'customer_id' => $customerId,
+            'fy' => $fy,
+            'amount' => $amount,
+            'currency' => $currency,
+            'notes' => $notes,
+            'updated_by' => $actorId,
+        ]);
+
+        if ($changed && $this->hasTable('partner_turnover_logs')) {
+            $this->db->prepare(
+                'INSERT INTO partner_turnover_logs (customer_id, financial_year, previous_amount, new_amount, currency, source, updated_by, notes)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+            )->execute([$customerId, $fy, $previousAmount, $amount, $currency, $source, $actorId, $notes]);
+        }
+
+        if ($fy === \App\Services\FinancialYearService::previous()) {
+            $bucket = \App\Services\FinancialYearService::bucketForAmount($amount);
+            $this->db->prepare('UPDATE customer_profiles SET annual_turnover_range=? WHERE user_id=?')->execute([$bucket, $customerId]);
+            $profile = $this->one('SELECT customer_record_id FROM customer_profiles WHERE user_id=? LIMIT 1', [$customerId]);
+            if (!empty($profile['customer_record_id'])) {
+                $rec = $this->one('SELECT data FROM admin_records WHERE id=? LIMIT 1', [(int) $profile['customer_record_id']]);
+                if ($rec) {
+                    $recData = json_decode((string) $rec['data'], true) ?: [];
+                    $recData['annual_turnover_range'] = $bucket;
+                    $recData['previous_fy_turnover'] = number_format($amount, 2, '.', '');
+                    $recData['previous_fy'] = $fy;
+                    $this->db->prepare('UPDATE admin_records SET data=? WHERE id=?')->execute([
+                        json_encode($recData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                        (int) $profile['customer_record_id'],
+                    ]);
+                }
+            }
+        }
+
+        if ($changed) {
+            $formatted = \App\Services\FinancialYearService::formatInr($amount);
+            $this->logForActor(
+                $customerId,
+                $actorId ?: $customerId,
+                'turnover_updated',
+                "Annual turnover for FY {$fy} saved as {$formatted}.",
+                'turnover',
+                $customerId
+            );
+        }
+    }
+
+    public function updateMou(int $customerId, array $input, int $adminId, ?int $signedDocumentId = null): void
+    {
+        if (!$this->hasColumn('customer_profiles', 'mou_status')) {
+            throw new \RuntimeException('MOU columns are not installed yet. Please run the Partner Management database update.');
+        }
+
+        $current = $this->findCustomer($customerId);
+        if (!$current) {
+            throw new \InvalidArgumentException('Partner account not found.');
+        }
+
+        $previousStatus = \App\Config\PartnerOptions::normalizeMouStatus((string) ($current['mou_status'] ?? 'not_signed'));
+        $newStatus = \App\Config\PartnerOptions::normalizeMouStatus((string) ($input['mou_status'] ?? 'not_signed'));
+
+        $canManageReason = (bool) ($input['can_manage_reason'] ?? true);
+        $signedDate = $this->normalizeSqlDate($input['mou_signed_date'] ?? null);
+        $lastFollowup = $this->normalizeSqlDate($input['mou_last_followup_date'] ?? null);
+        $nextFollowup = $this->normalizeSqlDate($input['mou_next_followup_date'] ?? null);
+        $pendingWith = $newStatus === 'pending'
+            ? \App\Config\PartnerOptions::normalizePendingWith((string) ($input['mou_pending_with'] ?? ''))
+            : null;
+        if ($pendingWith === '') {
+            $pendingWith = null;
+        }
+
+        if ($canManageReason) {
+            $pendingReason = $newStatus === 'pending' ? trim((string) ($input['mou_pending_reason'] ?? '')) : null;
+            if ($pendingReason === '') {
+                $pendingReason = null;
+            }
+        } else {
+            $pendingReason = $current['mou_pending_reason'] ?? null;
+        }
+
+        $remarks = trim((string) ($input['mou_remarks'] ?? ''));
+        if ($remarks === '') {
+            $remarks = null;
+        }
+
+        if ($newStatus === 'signed' && $signedDate === null) {
+            $signedDate = date('Y-m-d');
+        }
+        if ($newStatus !== 'signed' && empty($input['keep_signed_date'])) {
+            $signedDate = null;
+        }
+
+        $docId = $signedDocumentId ?: (!empty($input['mou_document_id']) ? (int) $input['mou_document_id'] : (!empty($current['mou_document_id']) ? (int) $current['mou_document_id'] : null));
+        if ($docId !== null && $docId > 0) {
+            $docCheck = $this->documentForCustomer($customerId, $docId, true);
+            if (!$docCheck) {
+                $docId = null;
+            }
+        } else {
+            $docId = null;
+        }
+
+        $this->db->prepare(
+            'UPDATE customer_profiles
+             SET mou_status = :mou_status,
+                 mou_signed_date = :mou_signed_date,
+                 mou_pending_with = :mou_pending_with,
+                 mou_pending_reason = :mou_pending_reason,
+                 mou_last_followup_date = :mou_last_followup_date,
+                 mou_next_followup_date = :mou_next_followup_date,
+                 mou_remarks = :mou_remarks,
+                 mou_document_id = :mou_document_id,
+                 updated_at = NOW()
+             WHERE user_id = :customer_id'
+        )->execute([
+            'mou_status' => $newStatus,
+            'mou_signed_date' => $signedDate,
+            'mou_pending_with' => $pendingWith,
+            'mou_pending_reason' => $pendingReason,
+            'mou_last_followup_date' => $lastFollowup,
+            'mou_next_followup_date' => $nextFollowup,
+            'mou_remarks' => $remarks,
+            'mou_document_id' => $docId,
+            'customer_id' => $customerId,
+        ]);
+
+        if ($this->hasTable('partner_mou_logs')) {
+            $this->db->prepare(
+                'INSERT INTO partner_mou_logs (customer_id, previous_status, new_status, pending_with, pending_reason, signed_date, last_followup_date, next_followup_date, remarks, mou_document_id, updated_by)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            )->execute([
+                $customerId,
+                $previousStatus,
+                $newStatus,
+                $pendingWith,
+                $pendingReason,
+                $signedDate,
+                $lastFollowup,
+                $nextFollowup,
+                $remarks,
+                $docId,
+                $adminId,
+            ]);
+        }
+
+        if (!empty($current['customer_record_id'])) {
+            $rec = $this->one('SELECT data FROM admin_records WHERE id=? LIMIT 1', [(int) $current['customer_record_id']]);
+            if ($rec) {
+                $recData = json_decode((string) $rec['data'], true) ?: [];
+                $recData['mou_status'] = $newStatus;
+                $recData['mou_pending_with'] = $pendingWith;
+                $this->db->prepare('UPDATE admin_records SET data=? WHERE id=?')->execute([
+                    json_encode($recData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                    (int) $current['customer_record_id'],
+                ]);
+            }
+        }
+
+        // Log non-sensitive status transition in shared activity log (never include internal remarks/reasons).
+        $statusLabel = \App\Config\PartnerOptions::mouStatusLabel($newStatus);
+        $this->logForActor(
+            $customerId,
+            $adminId,
+            'mou_status_updated',
+            "MOU status updated to {$statusLabel}.",
+            'mou',
+            $customerId
+        );
+    }
+
+    public function mouLogs(int $customerId): array
+    {
+        if (!$this->hasTable('partner_mou_logs')) {
+            return [];
+        }
+        return $this->all(
+            "SELECT l.*, COALESCE(NULLIF(CONCAT_WS(' ', u.first_name, u.last_name), ''), 'Administrator') AS updated_by_name,
+                    d.title AS document_title, d.original_name AS document_filename
+             FROM partner_mou_logs l
+             LEFT JOIN users u ON u.id = l.updated_by
+             LEFT JOIN customer_documents d ON d.id = l.mou_document_id AND d.deleted_at IS NULL
+             WHERE l.customer_id = ?
+             ORDER BY l.created_at DESC, l.id DESC
+             LIMIT 100",
+            [$customerId]
+        );
+    }
+
+    public function reviews(int $customerId): array
+    {
+        if (!$this->hasTable('partner_reviews')) {
+            return [];
+        }
+        return $this->all(
+            "SELECT r.*, COALESCE(NULLIF(CONCAT_WS(' ', u.first_name, u.last_name), ''), 'Administrator') AS reviewed_by_name
+             FROM partner_reviews r
+             LEFT JOIN users u ON u.id = r.reviewed_by
+             WHERE r.customer_id = ?
+             ORDER BY r.reviewed_at DESC, r.id DESC
+             LIMIT 100",
+            [$customerId]
+        );
+    }
+
+    public function addReview(int $customerId, array $input, int $adminId): int
+    {
+        if (!$this->hasTable('partner_reviews')) {
+            throw new \RuntimeException('Rating table is not installed yet. Please run the Partner Management database update.');
+        }
+
+        $reason = trim((string) ($input['review_reason'] ?? ''));
+        if ($reason === '') {
+            throw new \InvalidArgumentException('Review Reason is required when submitting an internal rating.');
+        }
+
+        $criteriaScores = [];
+        $parsedCriteria = [];
+        foreach (array_keys(\App\Config\PartnerOptions::RATING_CRITERIA) as $key) {
+            $val = isset($input[$key]) && $input[$key] !== '' ? (int) $input[$key] : null;
+            if ($val !== null) {
+                $val = max(1, min(5, $val));
+                $criteriaScores[] = $val;
+            }
+            $parsedCriteria[$key] = $val;
+        }
+
+        $overallRaw = $input['overall_rating'] ?? '';
+        if ($overallRaw !== '' && is_numeric($overallRaw)) {
+            $overall = max(1.0, min(5.0, round((float) $overallRaw, 2)));
+        } elseif ($criteriaScores !== []) {
+            $overall = round(array_sum($criteriaScores) / count($criteriaScores), 2);
+        } else {
+            throw new \InvalidArgumentException('Select an overall star rating between 1 and 5.');
+        }
+
+        $feedback = trim((string) ($input['feedback'] ?? ''));
+        $visibility = (($input['visibility'] ?? 'internal') === 'published') ? 'published' : 'internal';
+
+        $this->db->prepare(
+            'INSERT INTO partner_reviews
+             (customer_id, overall_rating, cooperation_rating, behaviour_rating, payment_rating, documentation_rating, relationship_rating, review_reason, feedback, visibility, reviewed_by, reviewed_at)
+             VALUES (:customer_id, :overall, :coop, :behav, :pay, :doc, :rel, :reason, :feedback, :visibility, :reviewed_by, NOW())'
+        )->execute([
+            'customer_id' => $customerId,
+            'overall' => $overall,
+            'coop' => $parsedCriteria['cooperation_rating'],
+            'behav' => $parsedCriteria['behaviour_rating'],
+            'pay' => $parsedCriteria['payment_rating'],
+            'doc' => $parsedCriteria['documentation_rating'],
+            'rel' => $parsedCriteria['relationship_rating'],
+            'reason' => mb_substr($reason, 0, 500),
+            'feedback' => $feedback !== '' ? $feedback : null,
+            'visibility' => $visibility,
+            'reviewed_by' => $adminId,
+        ]);
+        $id = (int) $this->db->lastInsertId();
+
+        if ($this->hasColumn('customer_profiles', 'udyam_rating')) {
+            $this->db->prepare('UPDATE customer_profiles SET udyam_rating=?, updated_at=NOW() WHERE user_id=?')
+                ->execute([$overall, $customerId]);
+        }
+
+        return $id;
+    }
+
+    public function ensureDefaultFolders(int $customerId, ?int $actorId = null): void
+    {
+        if (!$this->hasTable('customer_document_folders') || $customerId <= 0) {
+            return;
+        }
+
+        $stmt = $this->db->prepare(
+            "INSERT IGNORE INTO customer_document_folders (customer_id, name, slug, is_default, visibility, is_archived, sort_order, created_by)
+             VALUES (?, ?, ?, 1, 'shared', 0, ?, ?)"
+        );
+        foreach (\App\Config\PartnerOptions::DEFAULT_DOCUMENT_FOLDERS as $folder) {
+            $stmt->execute([$customerId, $folder['name'], $folder['slug'], $folder['sort_order'], $actorId]);
+        }
+
+        if ($this->hasColumn('customer_documents', 'folder_id')) {
+            $unassigned = $this->all(
+                'SELECT id, category, document_type FROM customer_documents WHERE customer_id=? AND deleted_at IS NULL AND folder_id IS NULL',
+                [$customerId]
+            );
+            if ($unassigned !== []) {
+                $folderRows = $this->all('SELECT id, slug FROM customer_document_folders WHERE customer_id=?', [$customerId]);
+                $slugMap = [];
+                foreach ($folderRows as $fRow) {
+                    $slugMap[(string) $fRow['slug']] = (int) $fRow['id'];
+                }
+                $updateStmt = $this->db->prepare('UPDATE customer_documents SET folder_id=? WHERE id=?');
+                foreach ($unassigned as $doc) {
+                    $targetSlug = \App\Config\PartnerOptions::folderSlugForLegacyCategory((string) ($doc['category'] ?? ''), (string) ($doc['document_type'] ?? ''));
+                    $targetId = $slugMap[$targetSlug] ?? ($slugMap['other'] ?? null);
+                    if ($targetId !== null) {
+                        $updateStmt->execute([$targetId, (int) $doc['id']]);
+                    }
+                }
+            }
+        }
+    }
+
+    public function foldersForCustomer(int $customerId, bool $includePrivate = true, bool $archivedOnly = false): array
+    {
+        if (!$this->hasTable('customer_document_folders') || $customerId <= 0) {
+            return [];
+        }
+        $this->ensureDefaultFolders($customerId);
+
+        $visSql = (!$includePrivate && $this->hasColumn('customer_documents', 'visibility'))
+            ? " AND (d.visibility IS NULL OR d.visibility <> 'private')"
+            : '';
+        $folderVisSql = !$includePrivate ? " AND f.visibility <> 'private'" : '';
+        $archVal = $archivedOnly ? 1 : 0;
+
+        return $this->all(
+            "SELECT f.*,
+                    COUNT(d.id) AS document_count,
+                    MAX(COALESCE(d.updated_at, d.created_at)) AS last_document_at
+             FROM customer_document_folders f
+             LEFT JOIN customer_documents d ON d.folder_id = f.id AND d.customer_id = f.customer_id AND d.deleted_at IS NULL{$visSql}
+             WHERE f.customer_id = ? AND f.is_archived = ?{$folderVisSql}
+             GROUP BY f.id
+             ORDER BY f.sort_order ASC, f.name ASC",
+            [$customerId, $archVal]
+        );
+    }
+
+    public function findFolderForCustomer(int $customerId, int $folderId): ?array
+    {
+        if (!$this->hasTable('customer_document_folders')) {
+            return null;
+        }
+        return $this->one('SELECT * FROM customer_document_folders WHERE id=? AND customer_id=? LIMIT 1', [$folderId, $customerId]);
+    }
+
+    public function createFolder(int $customerId, string $name, int $actorId, string $visibility = 'shared'): int
+    {
+        if (!$this->hasTable('customer_document_folders')) {
+            throw new \RuntimeException('Document folder table is not installed yet.');
+        }
+        $name = trim(preg_replace('/\s+/', ' ', $name) ?? '');
+        if (mb_strlen($name) < 2 || mb_strlen($name) > 100) {
+            throw new \InvalidArgumentException('Folder name must be between 2 and 100 characters.');
+        }
+        $this->ensureDefaultFolders($customerId, $actorId);
+        $baseSlug = strtolower(trim((string) preg_replace('/[^a-z0-9]+/i', '-', $name), '-')) ?: 'folder';
+        $slug = substr($baseSlug, 0, 100);
+        $counter = 1;
+        while ($this->one('SELECT id FROM customer_document_folders WHERE customer_id=? AND slug=? LIMIT 1', [$customerId, $slug])) {
+            $counter++;
+            $slug = substr($baseSlug, 0, 90) . '-' . $counter;
+        }
+        $vis = $visibility === 'private' ? 'private' : 'shared';
+        $this->db->prepare(
+            'INSERT INTO customer_document_folders (customer_id, name, slug, is_default, visibility, is_archived, sort_order, created_by, updated_by)
+             VALUES (?, ?, ?, 0, ?, 0, 200, ?, ?)'
+        )->execute([$customerId, $name, $slug, $vis, $actorId, $actorId]);
+
+        return (int) $this->db->lastInsertId();
+    }
+
+    public function renameFolder(int $customerId, int $folderId, string $name, int $actorId): void
+    {
+        $folder = $this->findFolderForCustomer($customerId, $folderId);
+        if (!$folder) {
+            throw new \InvalidArgumentException('Folder not found for this partner.');
+        }
+        $name = trim(preg_replace('/\s+/', ' ', $name) ?? '');
+        if (mb_strlen($name) < 2 || mb_strlen($name) > 100) {
+            throw new \InvalidArgumentException('Folder name must be between 2 and 100 characters.');
+        }
+        $this->db->prepare('UPDATE customer_document_folders SET name=?, updated_by=?, updated_at=NOW() WHERE id=? AND customer_id=?')
+            ->execute([$name, $actorId, $folderId, $customerId]);
+    }
+
+    public function archiveFolder(int $customerId, int $folderId, int $actorId, bool $archived = true): void
+    {
+        $folder = $this->findFolderForCustomer($customerId, $folderId);
+        if (!$folder) {
+            throw new \InvalidArgumentException('Folder not found for this partner.');
+        }
+        $this->db->prepare('UPDATE customer_document_folders SET is_archived=?, updated_by=?, updated_at=NOW() WHERE id=? AND customer_id=?')
+            ->execute([$archived ? 1 : 0, $actorId, $folderId, $customerId]);
+    }
+
+    public function moveDocumentToFolder(int $customerId, int $documentId, int $folderId, int $actorId): void
+    {
+        if (!$this->hasColumn('customer_documents', 'folder_id')) {
+            throw new \RuntimeException('Folder column is not installed yet.');
+        }
+        $doc = $this->documentForCustomer($customerId, $documentId, true);
+        if (!$doc) {
+            throw new \InvalidArgumentException('Document not found for this partner.');
+        }
+        $folder = $this->findFolderForCustomer($customerId, $folderId);
+        if (!$folder || (int) $folder['is_archived'] === 1) {
+            throw new \InvalidArgumentException('Select an active destination folder.');
+        }
+        $this->db->prepare('UPDATE customer_documents SET folder_id=?, updated_at=NOW() WHERE id=? AND customer_id=?')
+            ->execute([$folderId, $documentId, $customerId]);
+        $this->logForActor(
+            $customerId,
+            $actorId,
+            'document_moved',
+            "Moved document '{$doc['title']}' into folder '{$folder['name']}'.",
+            'document',
+            $documentId
+        );
+    }
+
+    public function updateDocumentInWorkspace(int $customerId, int $documentId, array $data, int $actorId): void
+    {
+        $doc = $this->documentForCustomer($customerId, $documentId, true);
+        if (!$doc) {
+            throw new \InvalidArgumentException('Document not found.');
+        }
+        $title = mb_substr(trim((string) ($data['title'] ?? $doc['title'])), 0, 255) ?: (string) $doc['title'];
+        $status = (string) ($data['status'] ?? $doc['status']);
+        $expiresAt = $this->normalizeSqlDate($data['expires_at'] ?? ($doc['expires_at'] ?? null));
+        $visibility = (($data['visibility'] ?? ($doc['visibility'] ?? 'shared')) === 'private') ? 'private' : 'shared';
+        $folderId = isset($data['folder_id']) && (int) $data['folder_id'] > 0 ? (int) $data['folder_id'] : ($doc['folder_id'] ?? null);
+        if ($folderId !== null && !$this->findFolderForCustomer($customerId, (int) $folderId)) {
+            $folderId = $doc['folder_id'] ?? null;
+        }
+
+        if ($this->hasColumn('customer_documents', 'folder_id') && $this->hasColumn('customer_documents', 'visibility')) {
+            $this->db->prepare(
+                'UPDATE customer_documents SET title=?, folder_id=?, status=?, expires_at=?, visibility=?, updated_at=NOW() WHERE id=? AND customer_id=?'
+            )->execute([$title, $folderId, $status, $expiresAt, $visibility, $documentId, $customerId]);
+        } else {
+            $this->db->prepare(
+                'UPDATE customer_documents SET title=?, status=?, updated_at=NOW() WHERE id=? AND customer_id=?'
+            )->execute([$title, $status, $documentId, $customerId]);
+        }
+    }
+
+    public function deleteDocumentInWorkspace(int $customerId, int $documentId): ?array
+    {
+        $doc = $this->documentForCustomer($customerId, $documentId, true);
+        if (!$doc) {
+            return null;
+        }
+        $this->db->prepare('UPDATE customer_documents SET deleted_at=NOW() WHERE id=? AND customer_id=?')->execute([$documentId, $customerId]);
+        return $doc;
+    }
+
+    public function createAdminDocument(int $customerId, array $data, int $adminId): int
+    {
+        $hasFolderCol = $this->hasColumn('customer_documents', 'folder_id');
+        $hasVisCol = $this->hasColumn('customer_documents', 'visibility');
+        $folderId = null;
+        if ($hasFolderCol && $this->hasTable('customer_document_folders')) {
+            $this->ensureDefaultFolders($customerId, $adminId);
+            $requestedFolderId = (int) ($data['folder_id'] ?? 0);
+            if ($requestedFolderId > 0) {
+                $folder = $this->findFolderForCustomer($customerId, $requestedFolderId);
+                if ($folder) {
+                    $folderId = (int) $folder['id'];
+                }
+            }
+            if ($folderId === null) {
+                $slug = \App\Config\PartnerOptions::folderSlugForLegacyCategory((string) ($data['category'] ?? 'others'), (string) ($data['document_type'] ?? ''));
+                $folder = $this->one('SELECT id FROM customer_document_folders WHERE customer_id=? AND slug=? LIMIT 1', [$customerId, $slug]);
+                $folderId = $folder ? (int) $folder['id'] : null;
+            }
+        }
+
+        if ($hasFolderCol && $hasVisCol) {
+            $visibility = (($data['visibility'] ?? 'shared') === 'private') ? 'private' : 'shared';
+            $stmt = $this->db->prepare(
+                "INSERT INTO customer_documents
+                 (customer_id, service_request_id, category, folder_id, document_type, title, description, original_name, stored_name, file_path, mime_type, file_size, source, status, visibility, expires_at, uploaded_by)
+                 VALUES (:customer, :request, :category, :folder_id, :doc_type, :title, :description, :original, :stored, :path, :mime, :size, 'admin', :status, :visibility, :expires, :uploader)"
+            );
+            $stmt->execute([
+                'customer' => $customerId,
+                'request' => ($data['service_request_id'] ?? 0) ?: null,
+                'category' => $data['category'] ?? 'others',
+                'folder_id' => $folderId,
+                'doc_type' => ($data['document_type'] ?? '') ?: null,
+                'title' => $data['title'],
+                'description' => ($data['description'] ?? '') ?: null,
+                'original' => $data['original_name'],
+                'stored' => $data['stored_name'],
+                'path' => $data['file_path'],
+                'mime' => $data['mime_type'],
+                'size' => $data['file_size'],
+                'status' => $data['status'] ?? 'verified',
+                'visibility' => $visibility,
+                'expires' => $this->normalizeSqlDate($data['expires_at'] ?? null),
+                'uploader' => $adminId,
+            ]);
+            return (int) $this->db->lastInsertId();
+        }
+
+        $stmt = $this->db->prepare(
+            "INSERT INTO customer_documents
+             (customer_id, service_request_id, category, title, original_name, stored_name, file_path, mime_type, file_size, source, status, uploaded_by)
+             VALUES (:customer, :request, :category, :title, :original, :stored, :path, :mime, :size, 'admin', :status, :uploader)"
+        );
+        $stmt->execute([
+            'customer' => $customerId,
+            'request' => ($data['service_request_id'] ?? 0) ?: null,
+            'category' => $data['category'] ?? 'others',
+            'title' => $data['title'],
+            'original' => $data['original_name'],
+            'stored' => $data['stored_name'],
+            'path' => $data['file_path'],
+            'mime' => $data['mime_type'],
+            'size' => $data['file_size'],
+            'status' => $data['status'] ?? 'verified',
+            'uploader' => $adminId,
+        ]);
+        return (int) $this->db->lastInsertId();
+    }
+
+    private function normalizeSqlDate(mixed $value): ?string
+    {
+        $raw = trim((string) $value);
+        if ($raw === '') {
+            return null;
+        }
+        $ts = strtotime($raw);
+        return $ts === false ? null : date('Y-m-d', $ts);
     }
 }
