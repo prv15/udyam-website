@@ -17,9 +17,22 @@
 
 /* Compact MOU Status Pills */
 .mou-pill{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:750;line-height:1.15;white-space:nowrap}
-.mou-pill.mou-signed{background:#dcfce7;color:#15803d;border:1px solid #bbf7d0}
+.mou-pill.mou-signed{background:#ccfbf1;color:#0f766e;border:1px solid #99f6e4}
 .mou-pill.mou-pending{background:#ffedd5;color:#c2410c;border:1px solid #fed7aa}
 .mou-pill.mou-not_signed{background:#f1f5f9;color:#475569;border:1px solid #e2e8f0}
+.partner-status-stack{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+.mou-pill.mou-pill-sm{padding:2px 7px;font-size:9px;font-weight:750;line-height:1.1}
+
+/* Partner List Filter Bar Toggle Button & Instant Drawer */
+.partner-filter-toggle{display:inline-flex;align-items:center;gap:6px;height:40px;padding:0 13px;border:1px solid rgba(255,255,255,.28);border-radius:9px;background:rgba(255,255,255,.12);color:#fff;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;transition:background .15s,border-color .15s}
+.partner-filter-toggle:hover,.partner-filter-toggle.is-open{background:#fff;color:#152d59;border-color:#fff}
+.partner-filter-toggle svg{width:15px;height:15px}
+.partner-filter-badge{display:inline-flex;align-items:center;justify-content:center;min-width:17px;height:17px;padding:0 5px;border-radius:999px;background:#f0c34e;color:#152d59;font-size:10px;font-weight:800}
+.partner-advanced-filters{flex:1 0 100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-top:8px;padding-top:12px;border-top:1px solid rgba(255,255,255,.16)}
+.partner-advanced-filters[hidden]{display:none!important}
+.partner-adv-field{display:flex;flex-direction:column;gap:4px}
+.partner-adv-field>span{color:rgba(255,255,255,.82);font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+.partner-adv-field .admin-tender-filter{width:100%!important;min-width:0!important;flex:none!important}
 
 /* Consolidated Overview Summary Grid */
 .workspace-summary-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px;margin-bottom:17px}

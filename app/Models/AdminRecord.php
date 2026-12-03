@@ -182,8 +182,8 @@ final class AdminRecord extends Model
     {
         $where="ar.module='customers' AND ar.deleted_at IS NULL";$params=[];
         if(($search=trim((string)($filters['search']??'')))!==''){
-            $where.=" AND (ar.title LIKE :search OR ar.data LIKE :data_search OR REPLACE(ar.data,'_',' ') LIKE :data_space_search OR cp.company_name LIKE :company_search OR cp.mobile LIKE :mobile_search OR cp.business_type LIKE :business_search OR REPLACE(cp.business_type,'_',' ') LIKE :business_space_search OR u.email LIKE :email_search OR CONCAT_WS(' ',u.first_name,u.last_name) LIKE :name_search)";
-            $term='%'.$search.'%';foreach(['search','data_search','data_space_search','company_search','mobile_search','business_search','business_space_search','email_search','name_search'] as $key)$params[$key]=$term;
+            $where.=" AND (ar.title LIKE :search OR ar.data LIKE :data_search OR REPLACE(ar.data,'_',' ') LIKE :data_space_search OR cp.company_name LIKE :company_search OR cp.contact_person LIKE :cp_search OR cp.mobile LIKE :mobile_search OR cp.state LIKE :state_search OR cp.city LIKE :city_search OR cp.business_type LIKE :business_search OR REPLACE(cp.business_type,'_',' ') LIKE :business_space_search OR u.email LIKE :email_search OR CONCAT_WS(' ',u.first_name,u.last_name) LIKE :name_search)";
+            $term='%'.$search.'%';foreach(['search','data_search','data_space_search','company_search','cp_search','mobile_search','state_search','city_search','business_search','business_space_search','email_search','name_search'] as $key)$params[$key]=$term;
         }
         if(($state=trim((string)($filters['state']??'')))!==''){$where.=' AND cp.state=:state';$params['state']=$state;}
         if(($turnover=trim((string)($filters['turnover']??'')))!==''){$where.=' AND cp.annual_turnover_range=:turnover';$params['turnover']=$turnover;}
