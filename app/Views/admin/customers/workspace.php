@@ -414,6 +414,11 @@ $renderStars = static function (?float $rating): string {
                                 </div>
                             </details>
                         <?php endif; ?>
+                        <?php if (!$folders): ?>
+                            <div style="margin-top:8px;padding:8px 10px;border-radius:9px;background:#fffbeb;border:1px solid #fde68a;color:#92400e;font-size:11px;line-height:1.45;">
+                                Folders not active yet. <a href="<?= htmlspecialchars(url('/admin/system/migrations')) ?>" style="color:#92400e;font-weight:700;text-decoration:underline;">Run Partner Update</a>
+                            </div>
+                        <?php endif; ?>
                     </aside>
 
                     <div class="win-docs-content">
@@ -433,7 +438,7 @@ $renderStars = static function (?float $rating): string {
                         <?php else: ?>
                             <div class="win-docs-grid">
                                 <?php foreach ($filteredDocuments as $doc):
-                                    $docFolderLabel = (string) ($doc['folder_name'] ?: ucfirst((string) ($doc['category'] ?? 'Other')));
+                                    $docFolderLabel = (string) (($doc['folder_name'] ?? '') ?: ucfirst((string) ($doc['category'] ?? 'Other')));
                                     $isPrivate = ($doc['visibility'] ?? 'shared') === 'private';
                                     $uploadedDisplay = !empty($doc['created_at']) ? date('d M Y', strtotime((string) $doc['created_at'])) : 'N/A';
                                     $expiresDisplay = !empty($doc['expires_at']) ? date('d M Y', strtotime((string) $doc['expires_at'])) : '';

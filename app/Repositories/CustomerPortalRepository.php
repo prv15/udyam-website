@@ -809,7 +809,7 @@ final class CustomerPortalRepository
                LEFT JOIN customer_document_folders f ON f.id = d.folder_id AND f.customer_id = d.customer_id
                LEFT JOIN users up ON up.id = d.uploaded_by
                WHERE d.customer_id = :customer_id AND d.deleted_at IS NULL"
-            : "SELECT d.*, COALESCE(NULLIF(CONCAT_WS(' ', up.first_name, up.last_name), ''), IF(d.source='admin','Udyam Ventures','Partner')) AS uploaded_by_name
+            : "SELECT d.*, '' AS folder_name, '' AS folder_slug, 'shared' AS folder_visibility, COALESCE(NULLIF(CONCAT_WS(' ', up.first_name, up.last_name), ''), IF(d.source='admin','Udyam Ventures','Partner')) AS uploaded_by_name
                FROM customer_documents d
                LEFT JOIN users up ON up.id = d.uploaded_by
                WHERE d.customer_id = :customer_id AND d.deleted_at IS NULL";

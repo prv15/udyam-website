@@ -69,7 +69,7 @@ $formatBytes = static function (mixed $bytes): string {
             <?php else: ?>
                 <div class="portal-win-grid">
                     <?php foreach ($documents as $doc):
-                        $folderBadge = (string) ($doc['folder_name'] ?: ucfirst((string) ($doc['category'] ?? 'Others')));
+                        $folderBadge = (string) (($doc['folder_name'] ?? '') ?: ucfirst((string) ($doc['category'] ?? 'Others')));
                         $uploadedDisplay = !empty($doc['created_at']) ? date('d M Y', strtotime((string) $doc['created_at'])) : 'N/A';
                         $expiresDisplay = !empty($doc['expires_at']) ? date('d M Y', strtotime((string) $doc['expires_at'])) : '';
                     ?>
