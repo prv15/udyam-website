@@ -7,6 +7,7 @@ namespace App\Controllers\Customer;
 use App\Core\Request;
 use App\Core\Session;
 use App\Repositories\CustomerPortalRepository;
+use App\Repositories\OfferRepository;
 use App\Services\PayyantraGateway;
 use App\Services\NotificationService;
 
@@ -17,6 +18,7 @@ final class PortalController extends CustomerController
         private readonly Request $request,
         private readonly PayyantraGateway $gateway,
         private readonly NotificationService $notifications
+        ,private readonly OfferRepository $offers
     )
     {
         parent::__construct();
@@ -24,7 +26,7 @@ final class PortalController extends CustomerController
 
     public function dashboard(): void
     {
-        $this->render('dashboard', ['title'=>'Dashboard','data'=>$this->portal->dashboard($this->id())]);
+        $this->render('dashboard', ['title'=>'Dashboard','data'=>$this->portal->dashboard($this->id()),'offers'=>$this->offers->customerOffers($this->id())]);
     }
 
     public function tenders(): void
@@ -90,6 +92,7 @@ final class PortalController extends CustomerController
         $this->portal->updateProfile($this->id(), $this->request->only([
             'company_name','mobile','gst_number','pan_number','address_line_1','address_line_2','city',
             'state','postal_code','country','contact_person','company_type','company_type_other','preferred_communication',
+            'annual_turnover_range',
         ]));
         $this->portal->log($this->id(),'profile_updated','Customer profile updated.');
         $this->notifications->notifyAdmin('profile', 'Partner profile updated', 'A partner updated their company profile.', '/admin/customers', $this->id(), 'profile', $this->id());
@@ -123,11 +126,12 @@ final class PortalController extends CustomerController
     public function subscribe(int $id): never
     {
         $this->csrf();
+        if($this->request->string('disclaimer_accepted')!=='1')$this->redirectError('/customer/plans','Please read and accept the subscription terms before continuing to payment.');
         $checkout=null;
         try{
             $checkout=$this->portal->startSubscriptionCheckout($this->id(),$id);
-            $gateway=$this->gateway->createOrder($checkout,$this->customer);
-            $this->portal->attachGatewayOrder((int)$checkout['order_id'],$gateway);
+            if(!empty($checkout['resume'])&&!empty($checkout['checkout_url'])){$gateway=['checkout_url'=>$checkout['checkout_url']];}
+            else{$gateway=$this->gateway->createOrder($checkout,$this->customer);$this->portal->attachGatewayOrder((int)$checkout['order_id'],$gateway);}
             $this->portal->log($this->id(),'subscription_checkout_started','Subscription checkout started.','subscription',(int)$checkout['subscription_id']);
             $this->notifications->notifyAdmin('subscription', 'New subscription checkout', 'A partner has started checkout for ' . (string) $checkout['plan']['name'] . '.', '/admin/customers', $this->id(), 'subscription', (int) $checkout['subscription_id']);
             header('Location: '.$gateway['checkout_url']);

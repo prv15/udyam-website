@@ -18,7 +18,7 @@ final class CustomerPortalRepository
             "SELECT u.*, p.company_name, p.mobile, p.email_verified_at, p.logo_path,
                     p.profile_photo_path, p.preferred_communication, p.contact_person,
                     p.business_type, p.gst_number, p.pan_number, p.address_line_1,
-                    p.address_line_2, p.city, p.state, p.postal_code, p.country,
+                    p.address_line_2, p.city, p.state, p.postal_code, p.country, p.annual_turnover_range,
                     p.customer_record_id
              FROM users u
              LEFT JOIN customer_profiles p ON p.user_id = u.id
@@ -51,7 +51,7 @@ final class CustomerPortalRepository
                     p.gst_number, p.pan_number, p.address_line_1, p.address_line_2,
                     p.city, p.state, p.postal_code, p.country, p.logo_path,
                     p.profile_photo_path, p.contact_person, p.business_type,
-                    p.social_links, p.preferred_communication, p.email_verified_at,
+                    p.social_links, p.preferred_communication, p.annual_turnover_range, p.email_verified_at,
                     p.last_login_at, p.created_at AS profile_created_at,
                     p.updated_at AS profile_updated_at
              FROM users u LEFT JOIN customer_profiles p ON p.user_id = u.id
@@ -434,15 +434,10 @@ final class CustomerPortalRepository
 
     public function startSubscriptionCheckout(int $customerId, int $planId): array
     {
-        if ($this->hasActiveSubscription($customerId)) {
-            throw new \InvalidArgumentException('You already have an active subscription. Request a cancellation or pause before choosing another plan.');
-        }
-        if ($this->one("SELECT id FROM customer_subscriptions WHERE customer_id=? AND status='pending' LIMIT 1", [$customerId])) {
-            throw new \InvalidArgumentException('A subscription checkout is already pending. Complete or wait for that payment before choosing another plan.');
-        }
         $plan=$this->plan($planId);
         if(!$plan)throw new \InvalidArgumentException('Subscription plan not found.');
-        $charge=round((float)($plan['initial_payment']?:$plan['price']),2);
+        $offerStatement=$this->db->prepare("SELECT o.*,co.expires_at customer_offer_expires_at FROM customer_offers co JOIN partner_offers o ON o.id=co.offer_id WHERE co.customer_id=? AND o.target_type='subscription' AND o.target_id=? AND co.status='active' AND co.expires_at>NOW() ORDER BY co.applied_at DESC LIMIT 1");$offerStatement->execute([$customerId,$planId]);$appliedOffer=$offerStatement->fetch()?:null;
+        $charge=round((float)($appliedOffer?$appliedOffer['offer_price']:($plan['initial_payment']?:$plan['price'])),2);
         if($charge<=0)throw new \InvalidArgumentException('This subscription plan is not available for online checkout.');
         $gstRate=round((float)$plan['gst_rate'],2);
         if((int)($plan['gst_inclusive']??0)===1){
@@ -462,11 +457,36 @@ final class CustomerPortalRepository
         $sgst=round($gst-$cgst,2);
         $this->db->beginTransaction();
         try{
+            $this->one("SELECT id FROM users WHERE id=? AND user_type='customer' LIMIT 1 FOR UPDATE",[$customerId]);
+            if($this->one("SELECT id FROM customer_subscriptions WHERE customer_id=? AND status='active' AND (expires_at IS NULL OR expires_at>=CURDATE()) LIMIT 1",[$customerId])){
+                throw new \InvalidArgumentException('You already have an active subscription. Request a cancellation or pause before choosing another plan.');
+            }
+            $existing=$this->one(
+                "SELECT po.id order_id,po.public_token order_token,po.invoice_id,po.subscription_id,po.amount,po.checkout_url,
+                        i.public_token invoice_token
+                 FROM customer_payment_orders po JOIN customer_subscriptions cs ON cs.id=po.subscription_id
+                 JOIN customer_invoices i ON i.id=po.invoice_id
+                 WHERE po.customer_id=? AND cs.plan_id=? AND cs.status='pending' AND po.status IN ('created','pending')
+                   AND (po.expires_at IS NULL OR po.expires_at>NOW()) ORDER BY po.id DESC LIMIT 1 FOR UPDATE",
+                [$customerId,$planId]
+            );
+            if($existing&&!empty($existing['checkout_url'])){
+                $this->db->commit();
+                return array_merge($existing,['currency'=>'INR','plan'=>$plan,'resume'=>true]);
+            }
+            if($existing){
+                $this->db->prepare("UPDATE customer_payment_orders SET status='failed',failure_reason='Gateway checkout was not initialized.' WHERE id=? AND status='created'")->execute([(int)$existing['order_id']]);
+                $this->db->prepare("UPDATE customer_invoices SET status='cancelled' WHERE id=? AND status='issued'")->execute([(int)$existing['invoice_id']]);
+                $this->db->prepare("UPDATE customer_subscriptions SET status='cancelled' WHERE id=? AND status='pending'")->execute([(int)$existing['subscription_id']]);
+            }
+            $this->db->prepare("UPDATE customer_subscriptions cs JOIN customer_payment_orders po ON po.subscription_id=cs.id SET cs.status='cancelled',po.status='expired' WHERE cs.customer_id=? AND cs.status='pending' AND po.status IN ('created','pending') AND po.expires_at<=NOW()")
+                ->execute([$customerId]);
             $this->db->prepare(
                 "INSERT INTO customer_subscriptions (customer_id,plan_id,status,starts_at,expires_at,amount)
                  VALUES (?,?,'pending',CURDATE(),DATE_ADD(CURDATE(),INTERVAL ? MONTH),?)"
             )->execute([$customerId,$planId,$months,$plan['price']]);
             $subscriptionId=(int)$this->db->lastInsertId();
+            if($appliedOffer)$this->db->prepare('UPDATE customer_subscriptions SET expires_at=? WHERE id=?')->execute([date('Y-m-d',strtotime((string)$appliedOffer['customer_offer_expires_at'])),$subscriptionId]);
             $this->db->prepare(
                 'INSERT INTO customer_invoices
                  (customer_id,subscription_id,invoice_number,public_token,invoice_type,billing_cycle,installment_number,
@@ -504,14 +524,15 @@ final class CustomerPortalRepository
 
     public function attachGatewayOrder(int $orderId, array $gateway): void
     {
-        $this->db->prepare(
+        $statement=$this->db->prepare(
             'UPDATE customer_payment_orders SET provider_order_id=?,provider_session_id=?,checkout_url=?,
              request_payload=?,response_payload=?,status="pending" WHERE id=? AND status="created"'
-        )->execute([
+        );$statement->execute([
             $gateway['provider_order_id']??null,$gateway['provider_session_id']??null,
             $gateway['checkout_url']??null,json_encode($gateway['request']??[],JSON_UNESCAPED_SLASHES),
             json_encode($gateway['response']??[],JSON_UNESCAPED_SLASHES),$orderId,
         ]);
+        if($statement->rowCount()!==1)throw new \RuntimeException('The payment order could not be activated. Please start checkout again.');
     }
 
     public function startInvoiceCheckout(int $customerId, int $invoiceId): array
@@ -532,6 +553,15 @@ final class CustomerPortalRepository
             if(!in_array($invoice['status'],['issued','partial','overdue'],true))throw new \InvalidArgumentException('This invoice is not available for payment.');
             $amount=round((float)$invoice['total_amount']-(float)$invoice['paid_amount'],2);
             if($amount<=0)throw new \InvalidArgumentException('This invoice has no outstanding balance.');
+            $existing=$this->one(
+                "SELECT id order_id,public_token order_token,invoice_id,subscription_id,amount,checkout_url
+                 FROM customer_payment_orders WHERE customer_id=? AND invoice_id=? AND status IN ('created','pending')
+                   AND (expires_at IS NULL OR expires_at>NOW()) ORDER BY id DESC LIMIT 1 FOR UPDATE",[$customerId,$invoiceId]
+            );
+            if($existing&&!empty($existing['checkout_url'])){
+                $this->db->commit();
+                return array_merge($existing,['invoice_token'=>(string)($invoice['public_token']??''),'currency'=>'INR','description'=>$invoice['subscription_name']??$invoice['service_name']??$invoice['project_name']??('Invoice '.$invoice['invoice_number']),'resume'=>true]);
+            }
             $invoiceToken=(string)($invoice['public_token']??'');
             if($invoiceToken===''){
                 $invoiceToken=bin2hex(random_bytes(32));
@@ -586,8 +616,9 @@ final class CustomerPortalRepository
     {
         return $this->one(
             "SELECT * FROM customer_payment_orders
-             WHERE customer_id=? AND status IN ('created','pending')
+             WHERE customer_id=? AND status IN ('created','pending','failed','expired')
                AND provider_order_id IS NOT NULL
+               AND created_at>=DATE_SUB(NOW(),INTERVAL 14 DAY)
              ORDER BY id DESC LIMIT 1",
             [$customerId]
         );
@@ -618,17 +649,20 @@ final class CustomerPortalRepository
                 $this->db->commit();
                 return ['invoice_id'=>(int)$invoice['id'],'invoice_token'=>(string)$invoice['public_token'],'customer_id'=>(int)$order['customer_id'],'already_paid'=>true];
             }
-            if(!in_array($order['status'],['created','pending'],true))throw new \InvalidArgumentException('This payment order can no longer be completed.');
+            // Verified provider success is authoritative and may heal an earlier timeout,
+            // failed callback, or expiry because gateway events can arrive out of order.
             $amount=round((float)$order['amount'],2);
             $receipt='UVR/'.date('Ymd').'/' . strtoupper(bin2hex(random_bytes(3)));
-            $this->db->prepare(
+            $existingPayment=$transactionId!==''?$this->one('SELECT * FROM customer_payments WHERE transaction_id=? LIMIT 1 FOR UPDATE',[$transactionId]):null;
+            if($existingPayment&&(int)$existingPayment['invoice_id']!==(int)$order['invoice_id'])throw new \RuntimeException('The gateway transaction is already linked to another invoice.');
+            if(!$existingPayment){$this->db->prepare(
                 'INSERT INTO customer_payments
                  (customer_id,invoice_id,transaction_id,method,amount,status,payment_date,receipt_number,notes)
                  VALUES (?,?,?,"gateway",?,"successful",NOW(),?,"PayYantra checkout")'
-            )->execute([(int)$order['customer_id'],(int)$order['invoice_id'],$transactionId,$amount,$receipt]);
+            )->execute([(int)$order['customer_id'],(int)$order['invoice_id'],$transactionId,$amount,$receipt]);}
             $this->db->prepare('UPDATE customer_invoices SET paid_amount=total_amount,status="paid",paid_at=NOW() WHERE id=?')
                 ->execute([(int)$order['invoice_id']]);
-            $this->db->prepare('UPDATE customer_payment_orders SET status="paid",paid_at=NOW(),callback_payload=? WHERE id=?')
+            $this->db->prepare('UPDATE customer_payment_orders SET status="paid",paid_at=COALESCE(paid_at,NOW()),failure_reason=NULL,callback_payload=? WHERE id=?')
                 ->execute([json_encode($payload,JSON_UNESCAPED_SLASHES),$orderId]);
             if(!empty($order['subscription_id'])){
                 $this->db->prepare(
@@ -673,6 +707,44 @@ final class CustomerPortalRepository
             if($this->db->inTransaction())$this->db->rollBack();
             throw $e;
         }
+    }
+
+    public function paymentOrderByToken(string $token): ?array
+    {
+        return $this->one('SELECT * FROM customer_payment_orders WHERE public_token=? LIMIT 1',[$token]);
+    }
+
+    /**
+     * Release abandoned checkouts of any age, including legacy rows that predate
+     * the normal 48-hour gateway reconciliation window.
+     */
+    public function releaseExpiredPaymentOrders(int $limit=500): int
+    {
+        $limit=max(1,min(2000,$limit));
+        $orders=$this->all(
+            "SELECT id FROM customer_payment_orders
+             WHERE status IN ('created','pending')
+               AND COALESCE(expires_at,DATE_ADD(created_at,INTERVAL 30 MINUTE))<=NOW()
+               AND created_at<DATE_SUB(NOW(),INTERVAL 48 HOUR)
+             ORDER BY id ASC LIMIT {$limit}"
+        );
+        foreach($orders as $order){
+            $this->failPaymentOrder(
+                (int)$order['id'],
+                'Checkout expired without a confirmed successful payment.',
+                ['scheduled_cleanup'=>true]
+            );
+        }
+        return count($orders);
+    }
+
+    public function reconciliationCandidates(int $limit=100): array
+    {
+        $limit=max(1,min(500,$limit));
+        // Scheduled reconciliation is for current checkouts. Old orders may belong to retired
+        // PayYantra credentials/environments and cannot be queried with the current access token.
+        // A late verified webhook/return can still heal an older order via completePaymentOrder().
+        return $this->all("SELECT * FROM customer_payment_orders WHERE provider_order_id IS NOT NULL AND status IN ('created','pending') AND created_at>=DATE_SUB(NOW(),INTERVAL 48 HOUR) ORDER BY updated_at ASC,id ASC LIMIT {$limit}");
     }
 
     public function documents(int $customerId): array
@@ -904,6 +976,35 @@ final class CustomerPortalRepository
         return $this->all('SELECT * FROM subscription_plans WHERE deleted_at IS NULL ORDER BY sort_order,name');
     }
 
+    public function adminActiveSubscriptions(array $filters=[],int $page=1,int $perPage=25): array
+    {
+        $page=max(1,$page);$perPage=max(10,min(100,$perPage));$where=["cs.status='active'","u.deleted_at IS NULL"];$params=[];
+        if(!empty($filters['plan_id'])){$where[]='cs.plan_id=:plan_id';$params['plan_id']=(int)$filters['plan_id'];}
+        if(!empty($filters['billing_cycle'])){$where[]='sp.billing_cycle=:billing_cycle';$params['billing_cycle']=(string)$filters['billing_cycle'];}
+        if(!empty($filters['renewal'])){
+            if($filters['renewal']==='7_days')$where[]='cs.expires_at BETWEEN CURDATE() AND DATE_ADD(CURDATE(),INTERVAL 7 DAY)';
+            elseif($filters['renewal']==='30_days')$where[]='cs.expires_at BETWEEN CURDATE() AND DATE_ADD(CURDATE(),INTERVAL 30 DAY)';
+            elseif($filters['renewal']==='overdue')$where[]='cs.expires_at<CURDATE()';
+        }
+        if(!empty($filters['q'])){
+            $where[]='(p.company_name LIKE :search OR CONCAT_WS(" ",u.first_name,u.last_name) LIKE :search OR u.email LIKE :search OR p.mobile LIKE :search)';
+            $params['search']='%'.(string)$filters['q'].'%';
+        }
+        $condition=implode(' AND ',$where);$offset=($page-1)*$perPage;
+        $count=$this->db->prepare("SELECT COUNT(*) FROM customer_subscriptions cs JOIN subscription_plans sp ON sp.id=cs.plan_id JOIN users u ON u.id=cs.customer_id LEFT JOIN customer_profiles p ON p.user_id=u.id WHERE {$condition}");
+        $count->execute($params);$total=(int)$count->fetchColumn();
+        $statement=$this->db->prepare(
+            "SELECT cs.id,cs.customer_id,cs.plan_id,cs.starts_at,cs.expires_at,cs.amount,cs.updated_at,
+                    sp.name plan_name,sp.billing_cycle,u.first_name,u.last_name,u.email,u.status user_status,
+                    p.company_name,p.contact_person,p.mobile,p.state,
+                    (SELECT ci.due_date FROM customer_invoices ci WHERE ci.subscription_id=cs.id AND ci.status<>'cancelled' ORDER BY ci.id DESC LIMIT 1) due_date
+             FROM customer_subscriptions cs JOIN subscription_plans sp ON sp.id=cs.plan_id
+             JOIN users u ON u.id=cs.customer_id LEFT JOIN customer_profiles p ON p.user_id=u.id
+             WHERE {$condition} ORDER BY cs.expires_at IS NULL,cs.expires_at ASC,cs.id DESC LIMIT {$perPage} OFFSET {$offset}"
+        );$statement->execute($params);
+        return ['rows'=>$statement->fetchAll(),'total'=>$total,'page'=>$page,'per_page'=>$perPage,'pages'=>max(1,(int)ceil($total/$perPage))];
+    }
+
     public function adminPlan(int $id): ?array
     {
         return $this->plan($id,false);
@@ -1112,7 +1213,7 @@ final class CustomerPortalRepository
             $companyTypeOther = $companyType === 'other' ? mb_substr(trim((string) ($data['company_type_other'] ?? '')), 0, 80) : '';
             $data['business_type'] = \App\Config\PartnerOptions::formatStorageValue($companyType, $companyTypeOther);
         }
-        $fields = ['company_name','mobile','gst_number','pan_number','address_line_1','address_line_2','city','state','postal_code','country','contact_person','business_type','preferred_communication'];
+        $fields = ['company_name','mobile','gst_number','pan_number','address_line_1','address_line_2','city','state','postal_code','country','contact_person','business_type','annual_turnover_range','preferred_communication'];
         $assignments = [];
         $params = ['id' => $customerId];
         foreach ($fields as $field) {
@@ -1120,21 +1221,19 @@ final class CustomerPortalRepository
             $params[$field] = ($data[$field] ?? null) !== '' ? ($data[$field] ?? null) : null;
         }
         $this->db->prepare('UPDATE customer_profiles SET ' . implode(',', $assignments) . ' WHERE user_id=:id')->execute($params);
-
-        $profile = $this->one('SELECT customer_record_id,company_name,mobile,business_type FROM customer_profiles WHERE user_id=? LIMIT 1', [$customerId]);
-        $recordId = (int) ($profile['customer_record_id'] ?? 0);
-        if ($recordId > 0) {
-            $record = $this->one("SELECT id,data FROM admin_records WHERE id=? AND module='customers' AND deleted_at IS NULL LIMIT 1", [$recordId]);
-            if ($record) {
-                $recordData = json_decode((string) $record['data'], true) ?: [];
-                $extracted = \App\Config\PartnerOptions::extractCompanyType((string) ($profile['business_type'] ?? ''));
-                $recordData['company'] = $profile['company_name'] ?? ($recordData['company'] ?? null);
-                $recordData['phone'] = $profile['mobile'] ?? ($recordData['phone'] ?? null);
-                $recordData['company_type'] = $extracted['company_type'] !== '' ? $extracted['company_type'] : null;
-                $recordData['company_type_other'] = $extracted['company_type_other'] !== '' ? $extracted['company_type_other'] : null;
-                $this->db->prepare('UPDATE admin_records SET data=?,updated_at=NOW() WHERE id=?')
-                    ->execute([json_encode($recordData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $recordId]);
-            }
+        $profile=$this->one('SELECT customer_record_id,company_name,mobile,state,annual_turnover_range,business_type FROM customer_profiles WHERE user_id=? LIMIT 1',[$customerId]);
+        if(!empty($profile['customer_record_id'])){
+            $record=$this->one('SELECT data FROM admin_records WHERE id=? LIMIT 1',[(int)$profile['customer_record_id']]);$recordData=json_decode((string)($record['data']??''),true)?:[];
+            $extracted = \App\Config\PartnerOptions::extractCompanyType((string) ($profile['business_type'] ?? ''));
+            $recordData=array_merge($recordData,[
+                'company'=>$profile['company_name']??null,
+                'phone'=>$profile['mobile']??null,
+                'state'=>$profile['state']??null,
+                'annual_turnover_range'=>$profile['annual_turnover_range']??null,
+                'company_type'=>$extracted['company_type']!==''?$extracted['company_type']:null,
+                'company_type_other'=>$extracted['company_type_other']!==''?$extracted['company_type_other']:null,
+            ]);
+            $this->db->prepare('UPDATE admin_records SET data=?,updated_at=NOW() WHERE id=?')->execute([json_encode($recordData,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),(int)$profile['customer_record_id']]);
         }
     }
 
@@ -1166,6 +1265,8 @@ final class CustomerPortalRepository
                  company_name=COALESCE(NULLIF(?,""), company_name),
                  mobile=COALESCE(NULLIF(?,""), mobile),
                  contact_person=COALESCE(NULLIF(?,""), contact_person),
+                 state=COALESCE(NULLIF(?,""), state),
+                 annual_turnover_range=COALESCE(NULLIF(?,""), annual_turnover_range),
                  business_type=?,
                  updated_at=NOW()
              WHERE id=?'
@@ -1174,6 +1275,8 @@ final class CustomerPortalRepository
             trim((string) ($data['company'] ?? '')),
             trim((string) ($data['phone'] ?? '')),
             trim((string) ($data['title'] ?? '')),
+            trim((string) ($data['state'] ?? '')),
+            trim((string) ($data['annual_turnover_range'] ?? '')),
             $businessType !== '' ? $businessType : null,
             (int) $profile['id'],
         ]);

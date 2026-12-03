@@ -9,6 +9,7 @@ use App\Core\Request;
 use App\Core\Session;
 use App\Middleware\CustomerGuestMiddleware;
 use App\Repositories\CustomerPortalRepository;
+use App\Repositories\OfferRepository;
 use App\Services\CustomerAuthService;
 use App\Services\NotificationService;
 
@@ -18,6 +19,7 @@ final class AuthController extends Controller
         private readonly CustomerPortalRepository $customers,
         private readonly CustomerAuthService $auth,
         private readonly NotificationService $notifications,
+        private readonly OfferRepository $offers,
         private readonly Request $request
     ) {
     }
@@ -64,6 +66,7 @@ final class AuthController extends Controller
     public function register(): void
     {
         (new CustomerGuestMiddleware())->handle();
+        $coupon=$this->request->string('coupon');if($coupon!=='')Session::flash('old',['coupon_code'=>$coupon]);
         $this->authView('register', ['title' => 'Create Customer Account']);
     }
 
@@ -80,6 +83,7 @@ final class AuthController extends Controller
             'mobile' => $this->request->string('mobile'),
             'email' => strtolower($this->request->string('email')),
             'password' => $this->request->rawString('password'),
+            'coupon_code'=>$this->request->string('coupon_code'),
         ];
         $errors = [];
         if (mb_strlen($data['full_name']) < 2) $errors[] = 'Please enter your full name.';
@@ -91,6 +95,7 @@ final class AuthController extends Controller
         }
         if ($data['password'] !== $this->request->rawString('password_confirmation')) $errors[] = 'Passwords do not match.';
         if ($this->customers->emailExists($data['email'])) $errors[] = 'An account already exists for this email.';
+        if($data['coupon_code']!==''&&!$this->offers->validCoupon($data['coupon_code']))$errors[]='This coupon code is invalid or has expired.';
         if ($errors) {
             Session::flash('form_errors', $errors);
             Session::flash('old', array_diff_key($data, ['password' => true]));
@@ -98,6 +103,7 @@ final class AuthController extends Controller
         }
         $data['password'] = password_hash($data['password'], PASSWORD_DEFAULT);
         $id = $this->customers->createCustomer($data);
+        if($data['coupon_code']!=='')$this->offers->apply($id,$data['coupon_code']);
         try {
             $this->auth->sendVerification($id, $data['email'], $data['full_name']);
         } catch (\Throwable $e) {

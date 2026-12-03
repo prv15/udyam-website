@@ -8,6 +8,8 @@ use App\Core\Request;
 use App\Core\Session;
 use App\Models\AdminRecord;
 use App\Repositories\CustomerPortalRepository;
+use Dompdf\Dompdf;
+use Dompdf\Options;
 
 final class ModulesController extends AdminController
 {
@@ -29,27 +31,20 @@ final class ModulesController extends AdminController
         $page = max(1, $this->request->integer('page', 1));
         $perPage = $this->perPage();
         $search = $this->request->string('search');
+        $tenderFilters=['search'=>$search,'region'=>$this->request->string('region'),'invited_by'=>$this->request->string('invited_by'),'sort'=>in_array($this->request->string('sort','latest'),['latest','deadline','expired','ongoing'],true)?$this->request->string('sort','latest'):'latest'];
         $companyType = $module === 'customers' ? $this->request->string('company_type') : '';
         if ($companyType !== '' && !\App\Config\PartnerOptions::isValidCompanyType($companyType)) {
             $companyType = '';
         }
-        $tenderFilters=['search'=>$search,'region'=>$this->request->string('region'),'invited_by'=>$this->request->string('invited_by'),'sort'=>in_array($this->request->string('sort','latest'),['latest','deadline','expired','ongoing'],true)?$this->request->string('sort','latest'):'latest'];
-        $total = match ($module) {
-            'tenders' => $this->records->tendersTotal($tenderFilters),
-            'customers' => $this->records->customersTotal($search, $companyType),
-            default => $this->records->total($module, $search),
-        };
+        $partnerFilters=['search'=>$search,'state'=>$this->request->string('state'),'turnover'=>$this->request->string('turnover'),'company_type'=>$companyType];
+        $total=$module==='tenders'?$this->records->tendersTotal($tenderFilters):($module==='customers'?$this->records->partnersTotal($partnerFilters):$this->records->total($module,$search));
         $pages=max(1,(int)ceil($total/$perPage));$page=min($page,$pages);
-        $records = match ($module) {
-            'tenders' => $this->records->paginateTenders($page, $perPage, $tenderFilters),
-            'customers' => $this->records->paginateCustomers($page, $perPage, $search, $companyType),
-            default => $this->records->paginate($module, $page, $perPage, $search),
-        };
         $this->render('modules/index', [
             'title' => $definition['title'], 'module' => $module, 'definition' => $definition,
-            'records' => $records,
-            'total' => $total, 'page' => $page, 'perPage' => $perPage, 'search' => $search, 'companyType' => $companyType,
+            'records' => $module==='tenders'?$this->records->paginateTenders($page,$perPage,$tenderFilters):($module==='customers'?$this->records->paginatePartners($page,$perPage,$partnerFilters):$this->records->paginate($module,$page,$perPage,$search)),
+            'total' => $total, 'page' => $page, 'perPage' => $perPage, 'search' => $search,
             'tenderFilters'=>$tenderFilters,'tenderFilterOptions'=>$module==='tenders'?$this->records->tenderFilterOptions():[],
+            'partnerFilters'=>$partnerFilters,'partnerFilterOptions'=>$module==='customers'?$this->records->partnerFilterOptions():[],
         ]);
     }
 
@@ -142,6 +137,38 @@ final class ModulesController extends AdminController
         fputcsv($output, ['Tender', 'PAN INDIA', 'Example Ministry / Organisation', 'Brief tender or project details', '31 August 2026', '05:00 PM', 'Online', 'https://example.gov.in/tender', 'Optional internal note']);
         fputcsv($output, ['Notice', 'Odisha', 'Example Directorate', 'Open empanelment / notice details', 'Open Throughout Year', '–', 'Online', '', '']);
         fclose($output);
+        exit;
+    }
+
+    public function exportTenders(string $format):never
+    {
+        $this->definition('tenders');
+        $format=strtolower($format);
+        if(!in_array($format,['excel','pdf'],true))$this->abort404();
+        $filters=$this->tenderFilters(true);
+        $records=$this->records->exportTenders($filters);
+        $stamp=date('Y-m-d-His');
+
+        if($format==='excel'){
+            header('Content-Type: application/vnd.ms-excel; charset=UTF-8');
+            header('Content-Disposition: attachment; filename="udyam-tenders-notices-'.$stamp.'.xls"');
+            header('Cache-Control: no-store, no-cache, must-revalidate');
+            echo "\xEF\xBB\xBF";
+            echo '<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?>';
+            echo '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Styles><Style ss:ID="Header"><Font ss:Bold="1"/><Interior ss:Color="#DCE6F1" ss:Pattern="Solid"/><Alignment ss:WrapText="1"/></Style><Style ss:ID="Wrap"><Alignment ss:Vertical="Top" ss:WrapText="1"/></Style></Styles><Worksheet ss:Name="Tenders and Notices"><Table>';
+            $headings=['Type','State / Region','Invited By','Tender / Project Details','Last Date','Time','Submission Mode','Status','Document URL','Additional Notes','Created'];
+            echo '<Row>';foreach($headings as $heading)echo '<Cell ss:StyleID="Header"><Data ss:Type="String">'.$this->xml($heading).'</Data></Cell>';echo '</Row>';
+            foreach($records as $record){echo '<Row>';foreach($this->tenderExportRow($record) as $value)echo '<Cell ss:StyleID="Wrap"><Data ss:Type="String">'.$this->xml($value).'</Data></Cell>';echo '</Row>';}
+            echo '</Table></Worksheet></Workbook>';
+            exit;
+        }
+
+        $options=new Options();$options->set('isRemoteEnabled',false);$options->set('defaultFont','DejaVu Sans');
+        $pdf=new Dompdf($options);
+        $generatedAt=date('d M Y, h:i A');
+        ob_start();require VIEW_PATH.'/admin/modules/tender-export-pdf.php';$html=(string)ob_get_clean();
+        $pdf->loadHtml($html,'UTF-8');$pdf->setPaper('A4','landscape');$pdf->render();
+        $pdf->stream('udyam-tenders-notices-'.$stamp.'.pdf',['Attachment'=>true]);
         exit;
     }
 
@@ -333,6 +360,23 @@ final class ModulesController extends AdminController
     {
         $value=$this->request->integer('per_page',10);
         return in_array($value,[10,50,100],true)?$value:10;
+    }
+
+    private function tenderFilters(bool $allByDefault=false):array
+    {
+        $allowed=['all','latest','deadline','expired','ongoing'];
+        $default=$allByDefault?'all':'latest';$sort=$this->request->string('sort',$default);
+        return ['search'=>$this->request->string('search'),'region'=>$this->request->string('region'),'invited_by'=>$this->request->string('invited_by'),'sort'=>in_array($sort,$allowed,true)?$sort:$default];
+    }
+
+    private function tenderExportRow(array $record):array
+    {
+        return [ucfirst((string)($record['type']??'tender')),(string)($record['region']??''),(string)($record['invited_by']??$record['department']??''),(string)($record['title']??''),(string)($record['deadline_label']??$record['closing_date']??''),(string)($record['submission_time']??''),(string)($record['submission_mode']??''),ucwords(str_replace(['-','_'],' ',(string)($record['status']??''))),(string)($record['document_url']??''),(string)($record['description']??''),(string)($record['created_at']??'')];
+    }
+
+    private function xml(string $value):string
+    {
+        return htmlspecialchars(preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F]/u','',$value)??'',ENT_XML1|ENT_QUOTES,'UTF-8');
     }
 
     private function importDate(string $value): string

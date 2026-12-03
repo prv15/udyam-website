@@ -74,7 +74,12 @@ return [
         'title' => $text('Full Name'), 'email' => $email('Email'),
         'phone' => $text('Phone', false), 'company' => $text('Company', false),
         'company_type' => $select('Company Type', \App\Config\PartnerOptions::companyTypes()),
-        'address' => $area('Address'), 'joined_at' => $date('Joined Date'),
+        'state' => $text('State', false), 'annual_turnover_range' => $select('Annual Turnover', [
+            'under_25_lakh' => 'Under ₹25 lakh', '25_lakh_1_crore' => '₹25 lakh – ₹1 crore',
+            '1_5_crore' => '₹1 – ₹5 crore', '5_25_crore' => '₹5 – ₹25 crore',
+            '25_100_crore' => '₹25 – ₹100 crore', 'above_100_crore' => 'Above ₹100 crore',
+            'not_disclosed' => 'Not disclosed',
+        ]), 'address' => $area('Address'), 'joined_at' => $date('Joined Date'),
     ]],
     'applications' => ['title' => 'Applications', 'singular' => 'Application', 'fields' => [
         'title' => $text('Application Title'), 'customer_email' => $email('Customer Email'),
