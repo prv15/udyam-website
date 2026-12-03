@@ -33,6 +33,11 @@ final class NotificationService
         ]);
     }
 
+    public function notifyCustomer(int $customerId,string $type,string $title,string $message,?string $actionUrl=null):void
+    {
+        $allowed=['subscription','invoice','application','announcement','document_request','general'];if(!in_array($type,$allowed,true))$type='general';$statement=$this->db->prepare('INSERT INTO customer_notifications(customer_id,type,title,message,action_url) VALUES(?,?,?,?,?)');$statement->execute([$customerId,$type,mb_substr($title,0,255),$message,$actionUrl]);
+    }
+
     public function adminInbox(int $limit = 12, bool $unreadOnly = false): array
     {
         if (!$this->adminTableExists()) return [];

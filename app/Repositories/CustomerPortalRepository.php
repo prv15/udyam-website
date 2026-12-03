@@ -1193,13 +1193,18 @@ final class CustomerPortalRepository
 
     public function log(int $customerId, string $action, string $description, ?string $type = null, ?int $subjectId = null): void
     {
+        $this->logForActor($customerId, $customerId, $action, $description, $type, $subjectId);
+    }
+
+    public function logForActor(int $customerId, int $actorId, string $action, string $description, ?string $type = null, ?int $subjectId = null): void
+    {
         $statement = $this->db->prepare(
             'INSERT INTO customer_activity_logs
              (customer_id,actor_id,action,subject_type,subject_id,description,ip_address,user_agent)
              VALUES (:customer,:actor,:action,:type,:subject,:description,:ip,:agent)'
         );
         $statement->execute([
-            'customer' => $customerId, 'actor' => $customerId, 'action' => $action,
+            'customer' => $customerId, 'actor' => $actorId, 'action' => $action,
             'type' => $type, 'subject' => $subjectId, 'description' => $description,
             'ip' => substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45),
             'agent' => substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 500),

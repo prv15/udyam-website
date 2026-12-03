@@ -31,6 +31,11 @@ $router->post('/admin/notification-center/{id}/delete', [\App\Controllers\Admin\
 $router->get('/admin/system/migrations', [\App\Controllers\Admin\SystemMigrationController::class, 'index']);
 $router->post('/admin/system/migrations/enterprise-erp', [\App\Controllers\Admin\SystemMigrationController::class, 'applyEnterpriseExtension']);
 $router->post('/admin/system/migrations/staff-management', [\App\Controllers\Admin\SystemMigrationController::class, 'applyStaffManagement']);
+$router->post('/admin/system/migrations/offers', [\App\Controllers\Admin\SystemMigrationController::class, 'applyOffers']);
+$router->post('/admin/system/migrations/reporting', [\App\Controllers\Admin\SystemMigrationController::class, 'applyReporting']);
+$router->get('/admin/reports', [\App\Controllers\Admin\ReportsController::class, 'index']);
+$router->get('/admin/reports/{key}/export/{format}', [\App\Controllers\Admin\ReportsController::class, 'export']);
+$router->get('/admin/reports/{key}', [\App\Controllers\Admin\ReportsController::class, 'show']);
 
 $router->post('/admin/logout', [
     \App\Controllers\Admin\AuthController::class,
@@ -93,10 +98,13 @@ $router->post('/admin/pages/update/{id}', [
 ]);
 
 $router->get('/admin/users', [\App\Controllers\Admin\UsersController::class, 'index']);
+$router->get('/admin/users/export/{format}', [\App\Controllers\Admin\UsersController::class, 'export']);
 $router->get('/admin/users/create', [\App\Controllers\Admin\UsersController::class, 'create']);
 $router->post('/admin/users/store', [\App\Controllers\Admin\UsersController::class, 'store']);
 $router->get('/admin/users/edit/{id}', [\App\Controllers\Admin\UsersController::class, 'edit']);
 $router->post('/admin/users/update/{id}', [\App\Controllers\Admin\UsersController::class, 'update']);
+$router->post('/admin/users/impersonate/{id}', [\App\Controllers\Admin\UsersController::class, 'impersonate']);
+$router->post('/admin/user-impersonation/stop', [\App\Controllers\Admin\UsersController::class, 'stopImpersonation']);
 $router->post('/admin/users/delete/{id}', [\App\Controllers\Admin\UsersController::class, 'destroy']);
 $router->get('/admin/roles', [\App\Controllers\Admin\RolesController::class, 'index']);
 $router->get('/admin/roles/create', [\App\Controllers\Admin\RolesController::class, 'create']);
@@ -110,14 +118,26 @@ $router->get('/admin/change-password', [\App\Controllers\Admin\AccountController
 $router->post('/admin/change-password/update', [\App\Controllers\Admin\AccountController::class, 'updatePassword']);
 
 $router->get('/admin/customers/workspace/{id}', [\App\Controllers\Admin\CustomerBillingController::class,'workspace']);
+$router->get('/admin/customers/workspace/{id}/export/{type}/{format}', [\App\Controllers\Admin\CustomerBillingController::class,'exportWorkspace']);
 $router->post('/admin/customers/workspace/{id}/invoice', [\App\Controllers\Admin\CustomerBillingController::class,'invoice']);
 $router->post('/admin/customers/workspace/{id}/payment', [\App\Controllers\Admin\CustomerBillingController::class,'payment']);
 $router->post('/admin/customers/workspace/{id}/activate-subscription', [\App\Controllers\Admin\CustomerBillingController::class,'activateInvoiceSubscription']);
+$router->post('/admin/customers/workspace/{id}/documents/upload', [\App\Controllers\Admin\CustomerBillingController::class,'uploadDocument']);
 $router->get('/admin/customers/workspace/{id}/documents/{documentId}/view', [\App\Controllers\Admin\CustomerBillingController::class,'viewDocument']);
 $router->get('/admin/customers/workspace/{id}/documents/{documentId}/download', [\App\Controllers\Admin\CustomerBillingController::class,'downloadDocument']);
 $router->get('/admin/subscription-requests', [\App\Controllers\Admin\CustomerBillingController::class,'subscriptionRequests']);
 $router->post('/admin/subscription-requests/{id}/review', [\App\Controllers\Admin\CustomerBillingController::class,'reviewSubscriptionRequest']);
 $router->get('/admin/subscription-plans', [\App\Controllers\Admin\CustomerBillingController::class,'plans']);
+$router->get('/admin/subscription-plans/export/{format}', [\App\Controllers\Admin\CustomerBillingController::class,'exportSubscriptions']);
+$router->post('/admin/subscriptions/impersonate/{id}', [\App\Controllers\Admin\CustomerBillingController::class,'impersonate']);
+$router->post('/admin/impersonation/stop', [\App\Controllers\Admin\CustomerBillingController::class,'stopImpersonation']);
+$router->get('/admin/offers', [\App\Controllers\Admin\OffersController::class,'index']);
+$router->get('/admin/offers/export/{format}', [\App\Controllers\Admin\OffersController::class,'export']);
+$router->get('/admin/offers/create', [\App\Controllers\Admin\OffersController::class,'form']);
+$router->post('/admin/offers/store', [\App\Controllers\Admin\OffersController::class,'store']);
+$router->get('/admin/offers/{id}/edit', [\App\Controllers\Admin\OffersController::class,'edit']);
+$router->post('/admin/offers/{id}/update', [\App\Controllers\Admin\OffersController::class,'update']);
+$router->post('/admin/offers/{id}/archive', [\App\Controllers\Admin\OffersController::class,'archive']);
 $router->get('/admin/subscription-plans/create', [\App\Controllers\Admin\CustomerBillingController::class,'planForm']);
 $router->post('/admin/subscription-plans/store', [\App\Controllers\Admin\CustomerBillingController::class,'savePlan']);
 $router->get('/admin/subscription-plans/edit/{id}', [\App\Controllers\Admin\CustomerBillingController::class,'editPlan']);
@@ -126,7 +146,7 @@ $router->post('/admin/subscription-plans/archive/{id}', [\App\Controllers\Admin\
 
 // Internal Udyam Ventures team. Keep these ahead of the generic module routes.
 $router->get('/admin/staff', [\App\Controllers\Admin\StaffController::class, 'index']);
-$router->get('/admin/staff/export', [\App\Controllers\Admin\StaffController::class, 'export']);
+$router->get('/admin/staff/export/{format}', [\App\Controllers\Admin\StaffController::class, 'export']);
 $router->get('/admin/staff/create', [\App\Controllers\Admin\StaffController::class, 'create']);
 $router->post('/admin/staff/store', [\App\Controllers\Admin\StaffController::class, 'store']);
 $router->get('/admin/staff/{id}', [\App\Controllers\Admin\StaffController::class, 'show']);
@@ -142,9 +162,21 @@ $router->post('/admin/digital-business-cards/{id}/regenerate', [\App\Controllers
 $router->get('/admin/digital-business-cards/{id}/qr', [\App\Controllers\Admin\DigitalBusinessCardsController::class, 'qr']);
 $router->get('/admin/digital-business-cards/{id}/vcard', [\App\Controllers\Admin\DigitalBusinessCardsController::class, 'vcard']);
 
+$router->get('/admin/documents', [\App\Controllers\Admin\PartnerDocumentsController::class, 'index']);
+$router->get('/admin/documents/upload', [\App\Controllers\Admin\PartnerDocumentsController::class, 'create']);
+$router->post('/admin/documents/upload', [\App\Controllers\Admin\PartnerDocumentsController::class, 'store']);
+$router->get('/admin/documents/export/{format}', [\App\Controllers\Admin\PartnerDocumentsController::class, 'export']);
+$router->get('/admin/documents/{id}/edit', [\App\Controllers\Admin\PartnerDocumentsController::class, 'edit']);
+$router->post('/admin/documents/{id}/update', [\App\Controllers\Admin\PartnerDocumentsController::class, 'update']);
+$router->post('/admin/documents/{id}/verify', [\App\Controllers\Admin\PartnerDocumentsController::class, 'verify']);
+$router->post('/admin/documents/{id}/delete', [\App\Controllers\Admin\PartnerDocumentsController::class, 'delete']);
+$router->get('/admin/documents/{id}/view', [\App\Controllers\Admin\PartnerDocumentsController::class, 'viewDocument']);
+$router->get('/admin/documents/{id}/download', [\App\Controllers\Admin\PartnerDocumentsController::class, 'download']);
+
 $router->get('/admin/tenders/import', [\App\Controllers\Admin\ModulesController::class, 'importForm']);
 $router->get('/admin/tenders/import-template', [\App\Controllers\Admin\ModulesController::class, 'importTemplate']);
 $router->post('/admin/tenders/import', [\App\Controllers\Admin\ModulesController::class, 'import']);
+$router->get('/admin/{module}/export/{format}', [\App\Controllers\Admin\ModulesController::class, 'exportModule']);
 $router->post('/admin/{module}/bulk-delete', [\App\Controllers\Admin\ModulesController::class, 'bulkDelete']);
 
 $router->get('/admin/{module}', [

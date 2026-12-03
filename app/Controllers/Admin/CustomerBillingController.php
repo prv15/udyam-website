@@ -7,11 +7,23 @@ namespace App\Controllers\Admin;
 use App\Core\Request;
 use App\Core\Session;
 use App\Repositories\CustomerPortalRepository;
+use App\Repositories\PartnerDocumentRepository;
 use App\Services\NotificationService;
+use App\Services\DocumentStorageService;
+use App\Services\ExportService;
+use App\Services\AuditService;
 
 final class CustomerBillingController extends AdminController
 {
-    public function __construct(private readonly CustomerPortalRepository $portal,private readonly Request $request, private readonly NotificationService $notifications){parent::__construct();}
+    public function __construct(
+        private readonly CustomerPortalRepository $portal,
+        private readonly Request $request,
+        private readonly NotificationService $notifications,
+        private readonly ExportService $exports,
+        private readonly AuditService $audit,
+        private readonly PartnerDocumentRepository $documents,
+        private readonly DocumentStorageService $storage
+    ){parent::__construct();}
 
     public function workspace(int $id):void
     {
@@ -19,7 +31,43 @@ final class CustomerBillingController extends AdminController
         $this->render('customers/workspace',['title'=>'Partner Workspace','workspace'=>$workspace,'tab'=>$this->request->string('tab','overview')]);
     }
 
-    public function plans():void{$this->render('customers/plans',['title'=>'Subscription Plans','plans'=>$this->portal->adminPlans()]);}
+    public function plans():void
+    {
+        $tab=$this->request->string('tab','plans');$filters=[
+            'q'=>$this->request->string('q'),'plan_id'=>$this->request->integer('plan_id'),
+            'billing_cycle'=>$this->request->string('billing_cycle'),'renewal'=>$this->request->string('renewal'),
+        ];
+        $this->render('customers/plans',[
+            'title'=>'Subscriptions','tab'=>$tab,'plans'=>$this->portal->adminPlans(),'filters'=>$filters,
+            'activeSubscriptions'=>$tab==='active'?$this->portal->adminActiveSubscriptions($filters,$this->request->integer('page',1)):null,
+        ]);
+    }
+    public function impersonate(int $id):never
+    {
+        $this->csrf();
+        if(($this->shared['user']['user_type']??'')!=='admin'){http_response_code(403);exit('Only administrators may log in as a partner.');}
+        $customer=$this->portal->findCustomer($id);
+        if(!$customer||($customer['status']??'')!=='active')$this->redirectError('/admin/subscription-plans?tab=active','This partner account is unavailable or inactive.');
+        $admin=$this->shared['user'];$customer['user_type']='customer';
+        Session::set('customer_impersonation',['admin_id'=>(int)$admin['id'],'customer_id'=>$id,'started_at'=>date('c')]);
+        Session::set('customer_user',$customer);Session::regenerate();
+        $this->portal->log($id,'admin_impersonation_started','Administrator opened the partner portal.','admin_user',(int)$admin['id']);
+        $this->redirectSuccess('/customer/dashboard','You are viewing this portal as the partner.');
+    }
+    public function exportSubscriptions(string$format):never{$filters=['q'=>$this->request->string('q'),'plan_id'=>$this->request->integer('plan_id'),'billing_cycle'=>$this->request->string('billing_cycle'),'renewal'=>$this->request->string('renewal')];$result=$this->portal->adminActiveSubscriptions($filters,1,10000);$columns=['company_name'=>'Company','contact_person'=>'Contact','email'=>'Email','mobile'=>'Mobile','state'=>'State','plan_name'=>'Plan','billing_cycle'=>'Billing Cycle','amount'=>'Amount','starts_at'=>'Start Date','due_date'=>'Due Date','expires_at'=>'Renewal Date'];$user=$this->shared['user'];$this->audit->log((int)$user['id'],'subscriptions_exported','subscriptions',null,null,['format'=>$format,'filters'=>$filters]);$this->exports->download($format,'Active Subscriptions',$columns,$result['rows'],array_filter(['Search'=>$filters['q'],'Plan ID'=>$filters['plan_id'],'Billing Cycle'=>$filters['billing_cycle'],'Renewal'=>$filters['renewal']]),'udyam-active-subscriptions-'.date('Y-m-d'),trim($user['first_name'].' '.$user['last_name']));}
+    public function exportWorkspace(int$id,string$type,string$format):never{$workspace=$this->portal->adminWorkspace($id);if(!$workspace)$this->abort404();$partner=$workspace['customer']??[];$company=(string)($partner['company_name']??$workspace['record']['title']??'Partner');if($type==='invoices'){$rows=$workspace['invoices']??[];$columns=['invoice_number'=>'Invoice','invoice_type'=>'Type','issue_date'=>'Issue Date','due_date'=>'Due Date','total_amount'=>'Total','paid_amount'=>'Paid','status'=>'Status'];}elseif($type==='payments'){$rows=$workspace['payments']??[];$columns=['payment_date'=>'Payment Date','invoice_number'=>'Invoice','transaction_id'=>'Reference','method'=>'Method','amount'=>'Amount','status'=>'Status','receipt_number'=>'Receipt'];}else{$this->abort404();}$user=$this->shared['user'];$this->audit->log((int)$user['id'],$type.'_exported','billing','customer',(int)($partner['id']??0),['format'=>$format]);$this->exports->download($format,ucfirst($type).' — '.$company,$columns,$rows,['Partner'=>$company],'udyam-'.$type.'-'.$id.'-'.date('Y-m-d'),trim($user['first_name'].' '.$user['last_name']));}
+    public function stopImpersonation():never
+    {
+        $this->csrf();
+        if(($this->shared['user']['user_type']??'')!=='admin'){http_response_code(403);exit('Only administrators may end partner impersonation.');}
+        $impersonation=Session::get('customer_impersonation');$adminId=(int)($this->shared['user']['id']??0);
+        if(is_array($impersonation)&&$adminId===(int)($impersonation['admin_id']??0)){
+            $customerId=(int)($impersonation['customer_id']??0);
+            if($customerId)$this->portal->log($customerId,'admin_impersonation_stopped','Administrator returned to the admin panel.','admin_user',$adminId);
+        }
+        Session::remove('customer_user');Session::remove('customer_impersonation');Session::regenerate();
+        $this->redirectSuccess('/admin/subscription-plans?tab=active','Returned to the admin account.');
+    }
     public function planForm():void{$this->render('customers/plan-form',['title'=>'Create Subscription Plan','plan'=>[]]);}
     public function editPlan(int $id):void
     {
@@ -106,6 +154,72 @@ final class CustomerBillingController extends AdminController
         catch(\Throwable $e){error_log('Manual subscription activation failed: '.$e->getMessage());$this->redirectError('/admin/customers/workspace/'.$id.'?tab=billing','Membership could not be activated. Please try again.');}
         $this->redirectSuccess('/admin/customers/workspace/'.$id.'?tab=subscriptions','Membership activated for this paid invoice.');
     }
+    public function uploadDocument(int $id): never
+    {
+        $this->csrf();
+        $workspace = $this->portal->adminWorkspace($id);
+        if (!$workspace) {
+            $this->abort404();
+        }
+        $customerId = (int) ($workspace['customer']['id'] ?? 0);
+        if (!$customerId) {
+            $this->redirectError('/admin/customers/workspace/' . $id . '?tab=documents', 'This customer has no linked portal account.');
+        }
+        $categories = ['personal', 'gst', 'pan', 'company', 'applications', 'contracts', 'invoices', 'others'];
+        $statuses = ['uploaded', 'requested', 'verified', 'rejected', 'replaced'];
+        $category = $this->request->string('category', 'others');
+        if (!in_array($category, $categories, true)) {
+            $category = 'others';
+        }
+        $status = $this->request->string('status', 'uploaded');
+        if (!in_array($status, $statuses, true)) {
+            $status = 'uploaded';
+        }
+        $title = mb_substr($this->request->string('title'), 0, 255);
+        if ($title === '') {
+            $this->redirectError('/admin/customers/workspace/' . $id . '?tab=documents', 'Document name is required.');
+        }
+        $serviceRequestId = $this->request->integer('service_request_id');
+        if ($serviceRequestId > 0) {
+            $belongs = false;
+            foreach (($workspace['applications'] ?? []) as $app) {
+                if ((int) ($app['id'] ?? 0) === $serviceRequestId) {
+                    $belongs = true;
+                    break;
+                }
+            }
+            if (!$belongs) {
+                $this->redirectError('/admin/customers/workspace/' . $id . '?tab=documents', 'The selected application does not belong to this partner.');
+            }
+        }
+        $data = [
+            'service_request_id' => $serviceRequestId,
+            'category' => $category,
+            'document_type' => mb_substr($this->request->string('document_type'), 0, 100),
+            'title' => $title,
+            'description' => $this->request->string('description'),
+            'expires_at' => $this->request->string('expires_at'),
+            'status' => $status,
+        ];
+        $file = null;
+        try {
+            $file = $this->storage->store($this->request->file('document') ?? [], $customerId);
+            $docId = $this->documents->createForCustomer($customerId, $data + $file, (int) $this->shared['user']['id']);
+        } catch (\Throwable $e) {
+            if ($file) {
+                $this->storage->remove($file);
+            }
+            $this->redirectError(
+                '/admin/customers/workspace/' . $id . '?tab=documents',
+                $e instanceof \InvalidArgumentException ? $e->getMessage() : 'The document could not be uploaded.'
+            );
+        }
+        $this->notifications->notifyCustomer($customerId, 'document_request', 'New document uploaded', 'Udyam Ventures uploaded a new document to your account.', '/customer/documents');
+        $this->portal->logForActor($customerId, (int) $this->shared['user']['id'], 'document_uploaded_by_admin', 'Udyam Ventures uploaded a document to the partner account.', 'document', $docId);
+        $this->audit->log((int) $this->shared['user']['id'], 'document_uploaded', 'documents', 'customer_document', $docId, ['customer_id' => $customerId, 'source' => 'admin']);
+        $this->redirectSuccess('/admin/customers/workspace/' . $id . '?tab=documents', 'Document uploaded and the partner was notified.');
+    }
+
     public function viewDocument(int $id,int $documentId): never
     {
         $this->serveDocument($id,$documentId,false);
