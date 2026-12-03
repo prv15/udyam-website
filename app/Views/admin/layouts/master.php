@@ -25,6 +25,9 @@ content="width=device-width, initial-scale=1.0">
 
 <body class="admin-shell">
 
+<?php $systemSwitch=\App\Core\Session::get('system_user_impersonation'); ?>
+<?php if(is_array($systemSwitch)):?><div class="system-impersonation-bar"><span><i data-lucide="shield-check"></i> Viewing as <?=htmlspecialchars(trim((string)$user['first_name'].' '.(string)$user['last_name']))?><?php $roleNames=(new \App\Models\Role())->forUser((int)$user['id']);if($roleNames):?> · <?=htmlspecialchars(implode(', ',array_column($roleNames,'name')))?><?php endif;?></span><form method="post" action="<?=htmlspecialchars(url('/admin/user-impersonation/stop'))?>"><?=csrf_field()?><button type="submit">Return to Admin</button></form></div><?php endif;?>
+
 <?php require __DIR__.'/../partials/sidebar.php'; ?>
 
 <div class="main-wrapper">
