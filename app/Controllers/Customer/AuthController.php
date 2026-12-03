@@ -10,12 +10,14 @@ use App\Core\Session;
 use App\Middleware\CustomerGuestMiddleware;
 use App\Repositories\CustomerPortalRepository;
 use App\Services\CustomerAuthService;
+use App\Services\NotificationService;
 
 final class AuthController extends Controller
 {
     public function __construct(
         private readonly CustomerPortalRepository $customers,
         private readonly CustomerAuthService $auth,
+        private readonly NotificationService $notifications,
         private readonly Request $request
     ) {
     }
@@ -69,15 +71,19 @@ final class AuthController extends Controller
     {
         (new CustomerGuestMiddleware())->handle();
         $this->csrf();
+        $companyType = $this->request->string('company_type');
         $data = [
             'full_name' => $this->request->string('full_name'),
             'company_name' => $this->request->string('company_name'),
+            'company_type' => $companyType,
+            'company_type_other' => $companyType === 'other' ? mb_substr($this->request->string('company_type_other'), 0, 80) : '',
             'mobile' => $this->request->string('mobile'),
             'email' => strtolower($this->request->string('email')),
             'password' => $this->request->rawString('password'),
         ];
         $errors = [];
         if (mb_strlen($data['full_name']) < 2) $errors[] = 'Please enter your full name.';
+        if (!\App\Config\PartnerOptions::isValidCompanyType($data['company_type'])) $errors[] = 'Please select a company type.';
         if (!filter_var($data['email'], FILTER_VALIDATE_EMAIL)) $errors[] = 'Please enter a valid email address.';
         if (!preg_match('/^[0-9+()\\-\\s]{8,20}$/', $data['mobile'])) $errors[] = 'Please enter a valid mobile number.';
         if (strlen($data['password']) < 8 || !preg_match('/[A-Z]/', $data['password']) || !preg_match('/[0-9]/', $data['password'])) {
@@ -98,6 +104,7 @@ final class AuthController extends Controller
             error_log('Customer verification email failed: ' . $e->getMessage());
         }
         $this->customers->log($id, 'registration', 'Customer account created.');
+        $this->notifications->notifyAdmin('partner', 'New partner registered', $data['full_name'] . ' created a new partner portal account.', '/admin/customers', $id, 'customer', $id);
         Session::flash('pending_verification_email', $data['email']);
         $this->redirectSuccess('/customer/register', 'Account created. Please check your email to verify it.');
     }
