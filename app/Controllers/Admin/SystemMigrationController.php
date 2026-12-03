@@ -15,6 +15,8 @@ final class SystemMigrationController extends AdminController
 {
     private const ERP_MIGRATION = BASE_PATH . '/database/migrations/20260807_enterprise_erp_extension.sql';
     private const STAFF_MIGRATION = BASE_PATH . '/database/migrations/20260807_staff_business_cards.sql';
+    private const OFFERS_MIGRATION = BASE_PATH . '/database/migrations/20260813_partner_offers.sql';
+    private const REPORTING_MIGRATION = BASE_PATH . '/database/migrations/20260902_admin_reporting_documents.sql';
 
     public function index(): void
     {
@@ -28,7 +30,19 @@ final class SystemMigrationController extends AdminController
                 && $this->tableExists('roles')
                 && $this->tableExists('digital_business_cards')
                 && $this->tableExists('digital_card_events'),
+            'offersInstalled'=>$this->tableExists('partner_offers')&&$this->tableExists('customer_offers'),
+            'reportingInstalled'=>$this->tableExists('admin_activity_logs')&&$this->columnExists('users','last_login_at')&&$this->columnExists('customer_documents','document_type')&&$this->columnExists('customer_documents','expires_at'),
         ]);
+    }
+    public function applyReporting():never
+    {
+        if(!csrf_validate()||trim((string)($_POST['confirmation']??''))!=='RUN REPORTING MIGRATION')$this->redirectError('/admin/system/migrations','Type RUN REPORTING MIGRATION to confirm.');
+        try{$sql=(string)file_get_contents(self::REPORTING_MIGRATION);$sql=preg_replace('/^\s*--.*$/m','',$sql)??$sql;foreach(array_filter(array_map('trim',explode(';',$sql)))as$statement)Database::connection()->exec($statement);$index=Database::connection()->prepare("SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='customer_documents' AND index_name='idx_customer_documents_admin_filters'");$index->execute();if((int)$index->fetchColumn()===0)Database::connection()->exec('ALTER TABLE customer_documents ADD INDEX idx_customer_documents_admin_filters(customer_id,status,source,created_at,deleted_at)');$this->redirectSuccess('/admin/system/migrations','Reporting, audit and partner document enhancements installed successfully.');}catch(\Throwable$e){error_log('Reporting migration failed: '.$e->getMessage());$this->redirectError('/admin/system/migrations','Reporting update failed. Check the server log.');}
+    }
+    public function applyOffers():never
+    {
+        if(!csrf_validate()||trim((string)($_POST['confirmation']??''))!=='RUN OFFERS MIGRATION')$this->redirectError('/admin/system/migrations','Type RUN OFFERS MIGRATION to confirm.');
+        try{$sql=(string)file_get_contents(self::OFFERS_MIGRATION);$sql=preg_replace('/^\s*--.*$/m','',$sql)??$sql;foreach(array_filter(array_map('trim',explode(';',$sql)))as$statement)Database::connection()->exec($statement);$this->redirectSuccess('/admin/system/migrations','Partner Offers installed successfully.');}catch(\Throwable $e){error_log('Offers migration failed: '.$e->getMessage());$this->redirectError('/admin/system/migrations','Offers update failed. Check the server log.');}
     }
 
     public function applyStaffManagement(): never

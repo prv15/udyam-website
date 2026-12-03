@@ -2,7 +2,9 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf-token" content="<?=htmlspecialchars(csrf_token())?>"><title><?=htmlspecialchars($title)?> | Udyam Partner Portal</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Cormorant+Garamond:wght@600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="<?=htmlspecialchars(url('/assets/customer/portal.css'))?>?v=<?=rawurlencode($cssVersion)?>"><link rel="stylesheet" href="<?=htmlspecialchars(url('/assets/customer/portal-erp.css'))?>?v=<?=rawurlencode((string)(@filemtime(ASSET_PATH.'/customer/portal-erp.css')?:'1'))?>"><script src="https://unpkg.com/lucide@latest"></script></head><body class="portal-body">
-<aside class="portal-sidebar"><a class="portal-brand" href="<?=htmlspecialchars(url('/customer/dashboard'))?>"><img src="<?=htmlspecialchars(url('/uploads/media/original/home/udyam-ventures-logo-cropped.png'))?>" alt="Udyam Ventures"></a>
+<?php $impersonation=\App\Core\Session::get('customer_impersonation'); ?>
+<?php if(is_array($impersonation)):?><div class="admin-impersonation-bar"><span><i data-lucide="shield-check"></i> Admin preview: <?=htmlspecialchars((string)($customer['company_name']?:trim($customer['first_name'].' '.$customer['last_name'])))?></span><form method="post" action="<?=htmlspecialchars(url('/admin/impersonation/stop'))?>"><?=csrf_field()?><button type="submit">Return to Admin</button></form></div><?php endif;?>
+<aside class="portal-sidebar<?=is_array($impersonation)?' is-impersonated':''?>"><a class="portal-brand" href="<?=htmlspecialchars(url('/customer/dashboard'))?>"><img src="<?=htmlspecialchars(url('/uploads/media/original/home/udyam-ventures-logo-cropped.png'))?>" alt="Udyam Ventures"></a>
 <nav><a class="<?=str_contains($uri,'/customer/dashboard')?'active':''?>" href="<?=htmlspecialchars(url('/customer/dashboard'))?>"><i data-lucide="layout-dashboard"></i><span>Dashboard</span></a><a class="<?=str_contains($uri,'/customer/profile')?'active':''?>" href="<?=htmlspecialchars(url('/customer/profile'))?>"><i data-lucide="building-2"></i><span>Company Profile</span></a><details class="portal-nav-group"<?= str_contains($uri,'/customer/subscription') || str_contains($uri,'/customer/plans') ? ' open' : '' ?>><summary><i data-lucide="calendar-check"></i><span>Subscriptions</span><i data-lucide="chevron-down"></i></summary><div><a class="<?=str_contains($uri,'/customer/subscription')?'active':''?>" href="<?=htmlspecialchars(url('/customer/subscription'))?>">My Subscription</a><a class="<?=str_contains($uri,'/customer/plans')?'active':''?>" href="<?=htmlspecialchars(url('/customer/plans'))?>">View Plans</a></div></details><a class="<?=str_contains($uri,'/customer/tenders')?'active':''?>" href="<?=htmlspecialchars(url('/customer/tenders'))?>"><i data-lucide="megaphone"></i><span>Notices &amp; Tenders</span></a><a class="<?=str_contains($uri,'/customer/services')?'active':''?>" href="<?=htmlspecialchars(url('/customer/services'))?>"><i data-lucide="briefcase-business"></i><span>Services</span></a><a class="<?=str_contains($uri,'/customer/applications')?'active':''?>" href="<?=htmlspecialchars(url('/customer/applications'))?>"><i data-lucide="clipboard-list"></i><span>Applications</span></a><a class="<?=str_contains($uri,'/customer/documents')?'active':''?>" href="<?=htmlspecialchars(url('/customer/documents'))?>"><i data-lucide="folder-open"></i><span>Documents</span></a><a class="<?=str_contains($uri,'/customer/notifications')?'active':''?>" href="<?=htmlspecialchars(url('/customer/notifications'))?>"><i data-lucide="bell"></i><span>Notifications</span></a><details class="portal-nav-group"<?= str_contains($uri,'/customer/billing') ? ' open' : '' ?>><summary><i data-lucide="receipt-text"></i><span>Billing</span><i data-lucide="chevron-down"></i></summary><div><a class="<?= $uri==='/customer/billing'?'active':''?>" href="<?=htmlspecialchars(url('/customer/billing'))?>">Billing Overview</a><a class="<?=str_contains($uri,'/customer/billing/invoices')?'active':''?>" href="<?=htmlspecialchars(url('/customer/billing/invoices'))?>">My Invoices</a><a class="<?=str_contains($uri,'/customer/billing/payments')?'active':''?>" href="<?=htmlspecialchars(url('/customer/billing/payments'))?>">Payments &amp; Receipts</a></div></details><a class="<?=str_contains($uri,'/customer/support')?'active':''?>" href="<?=htmlspecialchars(url('/customer/support'))?>"><i data-lucide="headset"></i><span>Help &amp; Support</span></a><a class="<?=str_contains($uri,'/customer/activity')?'active':''?>" href="<?=htmlspecialchars(url('/customer/activity'))?>"><i data-lucide="history"></i><span>Activity</span></a></nav>
 <form method="post" action="<?=htmlspecialchars(url('/customer/logout'))?>"><?=csrf_field()?><button><i data-lucide="log-out"></i> Sign out</button></form></aside>
 <button class="portal-scrim" type="button" aria-label="Close navigation"></button>
@@ -133,12 +135,17 @@ document.addEventListener('DOMContentLoaded', function () {
 
         const form = pendingForm;
 
+        const accepted = form.querySelector('input[name="disclaimer_accepted"]');
+        if (accepted) accepted.value = '1';
+        continueButton.disabled = true;
+        continueButton.textContent = 'Opening secure payment…';
+
         overlay.hidden = true;
         overlay.setAttribute('aria-hidden', 'true');
         body.style.overflow = '';
         pendingForm = null;
 
-        HTMLFormElement.prototype.submit.call(form);
+        form.requestSubmit();
     });
 
     document.addEventListener('keydown', function (event) {

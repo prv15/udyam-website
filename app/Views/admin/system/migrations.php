@@ -15,6 +15,7 @@
         </form>
     <?php endif; ?>
 </section>
+<section class="form-card" style="max-width:760px;margin-top:20px"><div class="card-heading"><div><span>Partner Portal</span><h3><?=($offersInstalled??false)?'Offers module installed':'Offers database update required'?></h3></div><i data-lucide="badge-percent"></i></div><?php if($offersInstalled??false):?><div class="alert alert-success">Coupons, offers and partner entitlements are ready.</div><?php else:?><p>Adds offer and coupon tables without changing existing partner or payment data.</p><form method="post" action="<?=htmlspecialchars(url('/admin/system/migrations/offers'))?>" class="admin-form" style="margin-top:20px"><?=csrf_field()?><label>Type <strong>RUN OFFERS MIGRATION</strong> to confirm<input name="confirmation" required autocomplete="off" placeholder="RUN OFFERS MIGRATION"></label><button class="btn btn-primary" type="submit"><i data-lucide="play"></i> Install Partner Offers</button></form><?php endif;?></section>
 
 <section class="form-card" style="max-width:760px;margin-top:20px">
     <div class="card-heading"><div><span>Udyam Ventures</span><h3><?= $staffInstalled ? 'Staff module installed' : 'Staff database update required' ?></h3></div><i data-lucide="contact-round"></i></div>
@@ -31,3 +32,4 @@
         </form>
     <?php endif; ?>
 </section>
+<section class="form-card" style="max-width:760px;margin-top:20px"><div class="card-heading"><div><span>Admin reporting &amp; documents</span><h3><?=($reportingInstalled??false)?'Reporting update installed':'Reporting database update required'?></h3></div><i data-lucide="chart-no-axes-combined"></i></div><?php if($reportingInstalled??false):?><div class="alert alert-success">Report audit logs, system-user last login and shared partner document metadata are ready.</div><?php else:?><p>Adds only compatible metadata, indexes and an administrative audit ledger. Existing partner documents and accounts remain unchanged.</p><form method="post" action="<?=htmlspecialchars(url('/admin/system/migrations/reporting'))?>" class="admin-form" style="margin-top:20px"><?=csrf_field()?><label>Type <strong>RUN REPORTING MIGRATION</strong> to confirm<input name="confirmation" required autocomplete="off" placeholder="RUN REPORTING MIGRATION"></label><button class="btn btn-primary" type="submit"><i data-lucide="play"></i> Install Reporting &amp; Documents Update</button></form><?php endif;?></section>

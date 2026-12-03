@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Controllers\Customer\AuthController;
 use App\Controllers\Customer\PaymentController;
 use App\Controllers\Customer\PortalController;
+use App\Controllers\Website\PaymentReturnController;
 
 $router->get('/customer', [AuthController::class,'entry']);
 $router->get('/customer/login', [AuthController::class,'login']);
@@ -32,7 +33,7 @@ $router->post('/customer/plans/{id}/subscribe', [PortalController::class,'subscr
 $router->get('/customer/payments/demo/{token}', [PaymentController::class,'demo']);
 $router->post('/customer/payments/demo/{token}/complete', [PaymentController::class,'demoComplete']);
 $router->post('/customer/payments/demo/{token}/fail', [PaymentController::class,'demoFail']);
-$router->get('/customer/payments/return', [PaymentController::class,'paymentReturn']);
+$router->get('/customer/payments/return', [PaymentReturnController::class,'handle']);
 $router->get('/customer/services', [PortalController::class,'services']);
 $router->get('/customer/services/{id}/apply', [PortalController::class,'apply']);
 $router->post('/customer/services/{id}/apply', [PortalController::class,'submitApplication']);

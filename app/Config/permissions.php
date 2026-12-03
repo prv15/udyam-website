@@ -1,13 +1,55 @@
 <?php
-
+declare(strict_types=1);
 return [
-    'dashboard' => 'Dashboard',
-    'website' => 'Website Content',
-    'media' => 'Media Library',
-    'staff' => 'Staff Management',
-    'cards' => 'Digital Business Cards',
-    'projects' => 'Project Management',
-    'tasks' => 'Task Management',
-    'partners' => 'Partner Portal',
-    'enquiries' => 'Enquiries',
+ 'MAIN'=>['label'=>'Main','modules'=>[
+  'dashboard'=>['label'=>'Dashboard','route'=>'/admin/dashboard','actions'=>['view'=>'View']],
+ ]],
+ 'WEBSITE'=>['label'=>'Website','modules'=>[
+  'pages'=>['label'=>'Pages','route'=>'/admin/pages','legacy'=>'website','actions'=>['view'=>'View','create'=>'Create','edit'=>'Edit','delete'=>'Delete','manage'=>'Manage']],
+  'services'=>['label'=>'Services','route'=>'/admin/services','legacy'=>'website','actions'=>['view'=>'View','create'=>'Create','edit'=>'Edit','delete'=>'Delete','export'=>'Export']],
+  'focus_areas'=>['label'=>'Focus Areas','route'=>'/admin/focus-areas','legacy'=>'website','actions'=>['view'=>'View','create'=>'Create','edit'=>'Edit','delete'=>'Delete']],
+  'blog'=>['label'=>'Blog','route'=>'/admin/blog','legacy'=>'website','actions'=>['view'=>'View','create'=>'Create','edit'=>'Edit','delete'=>'Delete']],
+  'tenders'=>['label'=>'Tenders & Notices','route'=>'/admin/tenders','legacy'=>'website','actions'=>['view'=>'View','create'=>'Create','edit'=>'Edit','delete'=>'Delete','upload'=>'Import','export'=>'Export']],
+  'testimonials'=>['label'=>'Testimonials','route'=>'/admin/testimonials','legacy'=>'website','actions'=>['view'=>'View','create'=>'Create','edit'=>'Edit','delete'=>'Delete']],
+  'faqs'=>['label'=>'FAQs','route'=>'/admin/faqs','legacy'=>'website','actions'=>['view'=>'View','create'=>'Create','edit'=>'Edit','delete'=>'Delete']],
+  'team'=>['label'=>'Website Team','route'=>'/admin/team','legacy'=>'website','actions'=>['view'=>'View','create'=>'Create','edit'=>'Edit','delete'=>'Delete']],
+  'website_partners'=>['label'=>'Website Partners','route'=>'/admin/partners','legacy'=>'website','actions'=>['view'=>'View','create'=>'Create','edit'=>'Edit','delete'=>'Delete']],
+  'media'=>['label'=>'Media Library','route'=>'/admin/media','actions'=>['view'=>'View','upload'=>'Upload','edit'=>'Edit','delete'=>'Delete']],
+  'menu'=>['label'=>'Menu Manager','route'=>'/admin/menu','legacy'=>'website','actions'=>['view'=>'View','create'=>'Create','edit'=>'Edit','delete'=>'Delete']],
+ ]],
+ 'PARTNER PORTAL'=>['label'=>'Partner Portal','modules'=>[
+  'customers'=>['label'=>'Partners','route'=>'/admin/customers','legacy'=>'partners','actions'=>['view'=>'View','create'=>'Create','edit'=>'Edit','delete'=>'Delete','export'=>'Export','impersonate'=>'Login as Partner']],
+  'applications'=>['label'=>'Applications','route'=>'/admin/applications','legacy'=>'partners','actions'=>['view'=>'View','edit'=>'Edit','approve'=>'Approve','delete'=>'Delete','export'=>'Export']],
+  'documents'=>['label'=>'Documents','route'=>'/admin/documents','legacy'=>'partners','actions'=>['view'=>'View','upload'=>'Upload','edit'=>'Edit','delete'=>'Delete','approve'=>'Verify','download'=>'Download','export'=>'Export']],
+  'notifications'=>['label'=>'Notifications','route'=>'/admin/notification-center','legacy'=>'partners','actions'=>['view'=>'View','manage'=>'Manage']],
+  'subscriptions'=>['label'=>'Subscriptions','route'=>'/admin/subscription-plans','legacy'=>'partners','actions'=>['view'=>'View','create'=>'Create','edit'=>'Edit','approve'=>'Approve Requests','export'=>'Export']],
+  'billing'=>['label'=>'Billing & Payments','route'=>'/admin/customers?view=billing','legacy'=>'partners','actions'=>['view'=>'View','create'=>'Create','edit'=>'Edit','approve'=>'Record Payment','export'=>'Export']],
+  'offers'=>['label'=>'Offers','route'=>'/admin/offers','legacy'=>'partners','actions'=>['view'=>'View','create'=>'Create','edit'=>'Edit','delete'=>'Archive','export'=>'Export']],
+ ]],
+ 'UDYAM VENTURES'=>['label'=>'Udyam Ventures','modules'=>[
+  'staff'=>['label'=>'Staff Management','route'=>'/admin/staff','actions'=>['view'=>'View','create'=>'Create','edit'=>'Edit','delete'=>'Delete','export'=>'Export']],
+  'cards'=>['label'=>'Digital Business Cards','route'=>'/admin/digital-business-cards','actions'=>['view'=>'View','edit'=>'Edit','manage'=>'Manage']],
+  'projects'=>['label'=>'Project Management','route'=>'/admin/projects','actions'=>['view'=>'View','create'=>'Create','edit'=>'Edit','delete'=>'Delete','export'=>'Export']],
+  'tasks'=>['label'=>'Task Management','route'=>'/admin/tasks','actions'=>['view'=>'View','create'=>'Create','edit'=>'Edit','delete'=>'Delete','approve'=>'Approve','export'=>'Export']],
+ ]],
+ 'REPORTS'=>['label'=>'Reports','modules'=>[
+  'reports_partners'=>['label'=>'Partners Report','route'=>'/admin/reports/partners','actions'=>['view'=>'Run','export'=>'Export']],
+  'reports_subscriptions'=>['label'=>'Subscriptions Report','route'=>'/admin/reports/subscriptions','actions'=>['view'=>'Run','export'=>'Export']],
+  'reports_tenders'=>['label'=>'Tenders Report','route'=>'/admin/reports/tenders','actions'=>['view'=>'Run','export'=>'Export']],
+  'reports_notices'=>['label'=>'Notices Report','route'=>'/admin/reports/notices','actions'=>['view'=>'Run','export'=>'Export']],
+  'reports_staff'=>['label'=>'Staff Report','route'=>'/admin/reports/staff','actions'=>['view'=>'Run','export'=>'Export']],
+  'reports_services'=>['label'=>'Services Report','route'=>'/admin/reports/services','actions'=>['view'=>'Run','export'=>'Export']],
+  'reports_offers'=>['label'=>'Offers Report','route'=>'/admin/reports/offers','actions'=>['view'=>'Run','export'=>'Export']],
+ ]],
+ 'ENQUIRIES'=>['label'=>'Enquiries','modules'=>[
+  'contact_messages'=>['label'=>'Contact Messages','route'=>'/admin/contact-messages','legacy'=>'enquiries','actions'=>['view'=>'View','edit'=>'Edit','delete'=>'Delete','export'=>'Export']],
+  'newsletter'=>['label'=>'Newsletter','route'=>'/admin/newsletter','legacy'=>'enquiries','actions'=>['view'=>'View','edit'=>'Edit','delete'=>'Delete','export'=>'Export']],
+ ]],
+ 'SETTINGS'=>['label'=>'Settings','modules'=>[
+  'system_updates'=>['label'=>'System Updates','route'=>'/admin/system/migrations','legacy'=>'administration','actions'=>['view'=>'View','manage'=>'Apply Updates']],
+  'settings'=>['label'=>'General Settings','route'=>'/admin/settings','legacy'=>'administration','actions'=>['view'=>'View','edit'=>'Edit']],
+  'seo'=>['label'=>'SEO Manager','route'=>'/admin/seo','legacy'=>'administration','actions'=>['view'=>'View','edit'=>'Edit']],
+  'users'=>['label'=>'Users & Roles','route'=>'/admin/users','legacy'=>'administration','actions'=>['view'=>'View','create'=>'Create','edit'=>'Edit','delete'=>'Delete','impersonate'=>'Login as User','export'=>'Export']],
+  'roles'=>['label'=>'Roles & Permissions','route'=>'/admin/roles','legacy'=>'administration','actions'=>['view'=>'View','create'=>'Create','edit'=>'Edit','delete'=>'Delete']],
+ ]],
 ];

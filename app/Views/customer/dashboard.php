@@ -22,6 +22,7 @@ foreach ($pipeline as $stage) {
 </section>
 
 <section class="portal-priority-stack" aria-label="Account actions">
+    <?php foreach(($offers??[]) as $offer):?><article class="dash-alert offer-applied"><span class="dash-alert-icon"><i data-lucide="badge-percent"></i></span><div><strong><?=htmlspecialchars((string)$offer['title'])?> applied</strong><p><?=htmlspecialchars((string)$offer['target_name'])?> · Coupon <?=htmlspecialchars((string)$offer['coupon_code'])?> · Active until <?=htmlspecialchars(date('d M Y',strtotime((string)$offer['expires_at'])))?></p></div></article><?php endforeach;?>
     <?php if (!$profileComplete): ?>
         <article class="dash-alert dash-alert-profile"><span class="dash-alert-icon"><i data-lucide="user-round-cog"></i></span><div><strong>Complete your company profile</strong><p>Add your organization and contact details so we can personalise opportunities, process applications faster and keep invoices accurate.</p></div><a href="<?= htmlspecialchars(url('/customer/profile')) ?>" class="ghost-action">Complete profile <i data-lucide="arrow-right"></i></a></article>
     <?php endif; ?>

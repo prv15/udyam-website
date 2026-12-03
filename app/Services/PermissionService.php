@@ -1,67 +1,36 @@
 <?php
-
 declare(strict_types=1);
-
 namespace App\Services;
-
-use App\Core\Session;
-use App\Models\Role;
-
+use App\Core\Session;use App\Models\Role;
 final class PermissionService
 {
-    public function __construct(private readonly Role $roles) {}
-
-    public function can(array $user,string $module,string $action='view'): bool
-    {
-        if(($user['user_type']??'')==='admin'){return true;} if(($user['user_type']??'')!=='staff'){return false;} if($module==='account'){return true;}
-        foreach($this->roles->forUser((int)$user['id'])as$role){$permissions=json_decode((string)$role['permissions'],true)?:[];$actions=$permissions[$module]??[];if(in_array('*',$actions,true)||in_array($action,$actions,true)||($action==='view'&&in_array('manage',$actions,true))){return true;}}
-        return false;
-    }
-
-    public function authorizeCurrentRequest(): void
-    {
-        $user=Session::get('user'); if(!is_array($user)||($user['user_type']??'')==='admin'){return;}
-        $path=(string)(parse_url($_SERVER['REQUEST_URI']??'/admin',PHP_URL_PATH)?:'/admin');$module=$this->moduleForPath($path);$action=$this->actionForRequest($path,$_SERVER['REQUEST_METHOD']??'GET');
-        if(!$this->can($user,$module,$action)){http_response_code(403);exit('403 - Your staff role does not permit this action.');}
-    }
-
-    public function filterMenu(array $menu,array $user): array
-    {
-        if(($user['user_type']??'')==='admin'){return$menu;}$filtered=[];
-        foreach($menu as$heading=>$items){foreach($items as$item){if(($item['enabled']??true)===false){continue;}$children=[];foreach(($item['children']??[])as$child){if($this->can($user,$this->moduleForPath((string)$child['route']),'view')){$children[]=$child;}}$allowed=$this->can($user,$this->moduleForPath((string)$item['route']),'view');if($children!==[]){$item['children']=$children;$allowed=true;}if($allowed){$filtered[$heading][]=$item;}}}
-        return$filtered;
-    }
-
-    public function canPath(array $user,string $path,string $action='view'): bool
-    {
-        return $this->can($user,$this->moduleForPath($path),$action);
-    }
-
-    public function landingPath(array $user): string
-    {
-        if(($user['user_type']??'')==='admin')return'/admin/dashboard';
-        foreach(['/admin/dashboard','/admin/staff','/admin/digital-business-cards','/admin/pages','/admin/media','/admin/customers','/admin/contact-messages']as$path){if($this->canPath($user,$path,'view'))return$path;}
-        return'/admin/profile';
-    }
-
-    private function actionForRequest(string $path,string $method): string
-    {
-        if(strtoupper($method)!=='GET'||preg_match('#/(?:create|edit|export)(?:/|$)#',$path)){return'manage';}return'view';
-    }
-
-    private function moduleForPath(string $path): string
-    {
-        $path=strtolower((string)(parse_url($path,PHP_URL_PATH)?:$path));
-        if(str_contains($path,'/admin/profile')||str_contains($path,'/admin/change-password'))return'account';
-        if(str_starts_with($path,'/admin/dashboard')||$path==='/admin')return'dashboard';
-        if(str_starts_with($path,'/admin/staff'))return'staff';
-        if(str_starts_with($path,'/admin/digital-business-cards'))return'cards';
-        if(str_starts_with($path,'/admin/media'))return'media';
-        if(str_starts_with($path,'/admin/projects'))return'projects';
-        if(str_starts_with($path,'/admin/tasks'))return'tasks';
-        if(preg_match('#/admin/(customers|applications|documents|subscription|billing|notification)#',$path))return'partners';
-        if(preg_match('#/admin/(contact-messages|newsletter)#',$path))return'enquiries';
-        if(preg_match('#/admin/(pages|services|focus-areas|blog|tenders|testimonials|faqs|team|partners|menu)#',$path))return'website';
-        return'administration';
-    }
+ private array $catalogue;
+ public function __construct(private readonly Role $roles){$this->catalogue=require CONFIG_PATH.'/permissions.php';}
+ public function can(array$user,string$module,string$action='view'):bool
+ {
+  if(($user['user_type']??'')==='admin')return true;if(($user['user_type']??'')!=='staff')return false;if($module==='account')return true;if($module==='reports'){foreach(['reports_partners','reports_subscriptions','reports_tenders','reports_notices','reports_staff','reports_services','reports_offers']as$key)if($this->can($user,$key,'view'))return true;return false;}
+  $definition=$this->moduleDefinition($module);$legacy=(string)($definition['legacy']??'');
+  foreach($this->roles->forUser((int)$user['id'])as$role){$permissions=json_decode((string)$role['permissions'],true)?:[];if($this->allowed($permissions[$module]??[],$action))return true;if($legacy!==''&&$this->allowed($permissions[$legacy]??[],$action))return true;}
+  return false;
+ }
+ public function authorizeCurrentRequest():void
+ {
+  $user=Session::get('user');if(!is_array($user)||($user['user_type']??'')==='admin')return;$path=(string)(parse_url($_SERVER['REQUEST_URI']??'/admin',PHP_URL_PATH)?:'/admin');$switch=Session::get('system_user_impersonation');if(str_ends_with($path,'/admin/user-impersonation/stop')&&is_array($switch)&&!empty($switch['admin_user']['id']))return;
+  if(!$this->can($user,$this->moduleForPath($path),$this->actionForRequest($path,$_SERVER['REQUEST_METHOD']??'GET'))){http_response_code(403);exit('403 - Your staff role does not permit this action.');}
+ }
+ public function filterMenu(array$menu,array$user):array
+ {
+  if(($user['user_type']??'')==='admin')return$menu;$filtered=[];foreach($menu as$heading=>$items){foreach($items as$item){if(($item['enabled']??true)===false)continue;$children=[];foreach(($item['children']??[])as$child)if($this->canPath($user,(string)$child['route']))$children[]=$child;$allowed=$this->canPath($user,(string)$item['route']);if($children!==[]){$item['children']=$children;$allowed=true;}if($allowed)$filtered[$heading][]=$item;}}return$filtered;
+ }
+ public function canPath(array$user,string$path,string$action='view'):bool{return$this->can($user,$this->moduleForPath($path),$action);}
+ public function moduleForPath(string$path):string
+ {
+  $normalized=strtolower((string)(parse_url($path,PHP_URL_PATH)?:$path));if(str_starts_with($normalized,'/admin/system/migrations'))return'system_updates';
+  $path=strtolower((string)(parse_url($path,PHP_URL_PATH)?:$path));if(str_contains($path,'/admin/profile')||str_contains($path,'/admin/change-password'))return'account';if($path==='/admin/reports')return'reports';if(str_starts_with($path,'/admin/reports/'))return'reports_'.str_replace('-','_',explode('/',trim($path,'/'))[2]??'');if(str_contains($path,'/admin/customers/workspace/')&&(str_contains($path,'/invoice')||str_contains($path,'/payment')||str_contains($path,'/export/invoices')||str_contains($path,'/export/payments')))return'billing';
+  $map=['/admin/dashboard'=>'dashboard','/admin/staff'=>'staff','/admin/digital-business-cards'=>'cards','/admin/media'=>'media','/admin/customers'=>'customers','/admin/applications'=>'applications','/admin/documents'=>'documents','/admin/notification-center'=>'notifications','/admin/subscription-plans'=>'subscriptions','/admin/subscription-requests'=>'subscriptions','/admin/offers'=>'offers','/admin/contact-messages'=>'contact_messages','/admin/newsletter'=>'newsletter','/admin/pages'=>'pages','/admin/services'=>'services','/admin/focus-areas'=>'focus_areas','/admin/blog'=>'blog','/admin/tenders'=>'tenders','/admin/testimonials'=>'testimonials','/admin/faqs'=>'faqs','/admin/team'=>'team','/admin/partners'=>'website_partners','/admin/menu'=>'menu','/admin/projects'=>'projects','/admin/tasks'=>'tasks','/admin/settings'=>'settings','/admin/seo'=>'seo','/admin/users'=>'users','/admin/roles'=>'roles'];foreach($map as$prefix=>$module)if(str_starts_with($path,$prefix))return$module;if(str_contains($path,'/billing')||str_contains($path,'/payments')||str_contains($path,'/invoices'))return'billing';return'administration';
+ }
+ public function landingPath(array$user):string{if(($user['user_type']??'')==='admin')return'/admin/dashboard';foreach($this->catalogue as$section)foreach($section['modules']as$module)if($this->canPath($user,$module['route']))return(string)$module['route'];return'/admin/profile';}
+ private function actionForRequest(string$path,string$method):string{$path=strtolower($path);if(str_contains($path,'/export'))return'export';if(str_contains($path,'/download'))return'download';if(str_contains($path,'/import')||str_contains($path,'/upload'))return'upload';if(str_contains($path,'/impersonat'))return'impersonate';if(preg_match('#/(approve|verify|review)(?:/|$)#',$path))return'approve';if(preg_match('#/(delete|archive)(?:/|$)#',$path))return'delete';if(preg_match('#/(create|store)(?:/|$)#',$path))return'create';if(preg_match('#/(edit|update|replace|status)(?:/|$)#',$path))return'edit';return strtoupper($method)==='GET'?'view':'manage';}
+ private function allowed(mixed$actions,string$action):bool{if(!is_array($actions))return false;if(in_array('*',$actions,true)||in_array($action,$actions,true))return true;if($action==='view'&&in_array('manage',$actions,true))return true;return in_array('manage',$actions,true)&&in_array($action,['create','edit','delete','approve','upload','download','export','impersonate'],true);}
+ private function moduleDefinition(string$key):array{foreach($this->catalogue as$section)if(isset($section['modules'][$key]))return$section['modules'][$key];return[];}
 }

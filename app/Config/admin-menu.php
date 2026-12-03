@@ -107,7 +107,7 @@ return [
             'title' => 'Subscriptions', 'icon'  => 'badge-indian-rupee', 'route' => '/admin/subscription-plans',
             'children' => [
                 ['title' => 'Subscription Plans', 'route' => '/admin/subscription-plans'],
-                ['title' => 'Active Subscriptions', 'route' => '/admin/customers?view=subscriptions'],
+                ['title' => 'Active Subscriptions', 'route' => '/admin/subscription-plans?tab=active'],
                 ['title' => 'Requests to Review', 'route' => '/admin/subscription-requests'],
             ],
         ],
@@ -119,6 +119,7 @@ return [
                 ['title' => 'Revenue Dashboard', 'route' => '/admin/dashboard#revenue'],
             ],
         ],
+        ['title'=>'Offers','icon'=>'badge-percent','route'=>'/admin/offers'],
     ],
 
     'UDYAM VENTURES' => [
@@ -141,6 +142,14 @@ return [
                 ['title' => 'Project Management', 'route' => '/admin/projects'],
                 ['title' => 'Task Management', 'route' => '/admin/tasks'],
             ],
+        ],
+    ],
+
+    'REPORTS' => [
+        [
+            'title' => 'Reports',
+            'icon' => 'chart-no-axes-combined',
+            'route' => '/admin/reports',
         ],
     ],
 
