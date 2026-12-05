@@ -20,11 +20,12 @@
 
     const targets = [];
     sections.forEach((section, sectionIndex) => {
+        if (section.classList.contains('udyam-announcement-ticker')) return;
         const children = [...section.querySelectorAll(childSelector)]
             .filter(element => !element.parentElement?.closest('.scroll-reveal'));
         const revealTargets = children.length ? children : [section];
         revealTargets.forEach((element, index) => {
-            if (element.closest('.consultation-modal,.mobile-navigation')) return;
+            if (element.closest('.consultation-modal,.mobile-navigation,.udyam-announcement-ticker')) return;
             element.classList.add('scroll-reveal');
             element.style.setProperty('--reveal-delay', `${Math.min(index, 7) * 55}ms`);
             element.dataset.revealDirection = index % 3 === 1 ? 'right' : index % 3 === 2 ? 'left' : 'up';

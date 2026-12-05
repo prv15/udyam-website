@@ -36,6 +36,7 @@ if ($tickerItems !== []) {
 }
 ?>
 <section
+    id="udyam-announcement-ticker"
     class="udyam-announcement-ticker<?= $pauseHover ? ' is-pause-hover' : '' ?>"
     style="--ticker-bg: <?= htmlspecialchars($tickerThemeCss, ENT_QUOTES, 'UTF-8') ?>; --ticker-speed: <?= $scrollSpeed ?>s;"
     aria-label="<?= htmlspecialchars($badgeText !== '' ? $badgeText : 'Website announcements', ENT_QUOTES, 'UTF-8') ?>"
@@ -94,3 +95,74 @@ if ($tickerItems !== []) {
         <?php endif; ?>
     </div>
 </section>
+<script>
+(() => {
+    const ticker = document.getElementById('udyam-announcement-ticker');
+    if (!ticker || ticker.dataset.positionReady === 'true') return;
+    ticker.dataset.positionReady = 'true';
+    document.documentElement.classList.add('has-udyam-ticker');
+
+    const header = document.querySelector('.site-header');
+    let lastDocked = null;
+    let rafId = 0;
+
+    const measure = () => {
+        const vv = window.visualViewport;
+        const viewportHeight = vv ? vv.height : window.innerHeight;
+        const tickerHeight = ticker.offsetHeight || 46;
+        const headerHeight = header ? Math.round(header.offsetHeight || header.getBoundingClientRect().height || 0) : 0;
+        const restY = Math.max(0, Math.round(viewportHeight - tickerHeight));
+
+        ticker.style.setProperty('--ticker-rest-y', `${restY}px`);
+        ticker.style.setProperty('--ticker-dock-y', `${headerHeight}px`);
+        document.documentElement.style.setProperty('--udyam-scroll-pad', `${headerHeight + tickerHeight + 14}px`);
+    };
+
+    const syncState = () => {
+        const docked = window.scrollY > 12;
+        if (docked !== lastDocked) {
+            lastDocked = docked;
+            ticker.classList.toggle('is-docked', docked);
+        }
+    };
+
+    const scheduleSync = () => {
+        if (rafId) return;
+        rafId = window.requestAnimationFrame(() => {
+            rafId = 0;
+            syncState();
+        });
+    };
+
+    measure();
+    syncState();
+
+    window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+            ticker.classList.add('is-transition-ready');
+        });
+    });
+
+    window.addEventListener('scroll', scheduleSync, { passive: true });
+    window.addEventListener('resize', () => {
+        measure();
+        syncState();
+    }, { passive: true });
+    window.addEventListener('orientationchange', () => {
+        window.setTimeout(() => {
+            measure();
+            syncState();
+        }, 120);
+    }, { passive: true });
+    window.visualViewport?.addEventListener('resize', () => {
+        measure();
+        syncState();
+    }, { passive: true });
+
+    if (typeof window.ResizeObserver === 'function') {
+        const ro = new ResizeObserver(() => measure());
+        ro.observe(ticker);
+        if (header) ro.observe(header);
+    }
+})();
+</script>

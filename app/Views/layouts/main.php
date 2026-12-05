@@ -15,9 +15,9 @@
 
 <body class="<?= htmlspecialchars((string) ($bodyClass ?? ''), ENT_QUOTES, 'UTF-8') ?>">
 
-<?php require dirname(__DIR__) . '/website/partials/announcement-ticker.php'; ?>
-
 <?= $content ?>
+
+<?php require dirname(__DIR__) . '/website/partials/announcement-ticker.php'; ?>
 
 </body>
 </html>
