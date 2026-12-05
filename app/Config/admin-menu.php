@@ -39,6 +39,11 @@ return [
             'route' => '/admin/tenders',
         ],
         [
+            'title' => 'Announcements & Alerts',
+            'icon'  => 'radio',
+            'route' => '/admin/announcements',
+        ],
+        [
             'title' => 'Testimonials',
             'icon'  => 'message-square-quote',
             'route' => '/admin/testimonials',

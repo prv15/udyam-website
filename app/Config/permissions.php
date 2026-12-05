@@ -10,6 +10,7 @@ return [
   'focus_areas'=>['label'=>'Focus Areas','route'=>'/admin/focus-areas','legacy'=>'website','actions'=>['view'=>'View','create'=>'Create','edit'=>'Edit','delete'=>'Delete']],
   'blog'=>['label'=>'Blog','route'=>'/admin/blog','legacy'=>'website','actions'=>['view'=>'View','create'=>'Create','edit'=>'Edit','delete'=>'Delete']],
   'tenders'=>['label'=>'Tenders & Notices','route'=>'/admin/tenders','legacy'=>'website','actions'=>['view'=>'View','create'=>'Create','edit'=>'Edit','delete'=>'Delete','upload'=>'Import','export'=>'Export']],
+  'announcements'=>['label'=>'Announcements & Alerts','route'=>'/admin/announcements','legacy'=>'website','actions'=>['view'=>'View','create'=>'Create','edit'=>'Edit','delete'=>'Delete','manage'=>'Ticker Settings']],
   'testimonials'=>['label'=>'Testimonials','route'=>'/admin/testimonials','legacy'=>'website','actions'=>['view'=>'View','create'=>'Create','edit'=>'Edit','delete'=>'Delete']],
   'faqs'=>['label'=>'FAQs','route'=>'/admin/faqs','legacy'=>'website','actions'=>['view'=>'View','create'=>'Create','edit'=>'Edit','delete'=>'Delete']],
   'team'=>['label'=>'Website Team','route'=>'/admin/team','legacy'=>'website','actions'=>['view'=>'View','create'=>'Create','edit'=>'Edit','delete'=>'Delete']],

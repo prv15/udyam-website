@@ -212,3 +212,31 @@
 .pqv-profile-btn:hover{border-color:#5a48da;background:#f8f7ff;color:#5a48da}
 .pqv-profile-btn svg{width:14px;height:14px}
 @media(max-width:640px){.partner-quickview-popover{position:fixed}}
+
+/* Admin Announcements & Alerts Management + Live Preview */
+.ticker-admin-preview-wrap{margin-bottom:18px;padding:16px 18px;border:1px solid #e2e8f0;border-radius:16px;background:#fff;box-shadow:0 7px 20px rgba(23,39,75,.03)}
+.ticker-admin-preview-label{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;font-size:12px;color:#475569}
+.ticker-admin-preview-label>span{font-weight:750;color:#1e293b}
+.ticker-preview-bar{display:flex;align-items:center;gap:14px;min-height:46px;padding:6px 16px;border-radius:12px;color:#fff;overflow:hidden;box-shadow:0 8px 24px rgba(59,19,140,.22)}
+.ticker-preview-left{display:flex;align-items:center;gap:10px;flex:0 0 auto;padding-right:14px;border-right:1px solid rgba(255,255,255,.24)}
+.ticker-preview-badge{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.28);font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.07em}
+.ticker-preview-badge i{width:7px;height:7px;border-radius:50%;background:#facc15;display:inline-block}
+.ticker-preview-call{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;background:rgba(250,204,21,.16);border:1px solid rgba(253,224,71,.4);color:#fef9c3;font-size:11.5px;font-weight:700;white-space:nowrap}
+.ticker-preview-call svg{width:13px;height:13px;color:#fde047}
+.ticker-preview-track{display:flex;align-items:center;gap:20px;overflow:hidden;white-space:nowrap;font-size:12.5px}
+.ticker-preview-track b{display:inline-block;padding:2px 7px;margin-right:5px;border-radius:999px;background:rgba(255,255,255,.18);font-size:10px;text-transform:uppercase;letter-spacing:.05em}
+.ticker-preview-track em{color:rgba(255,255,255,.78);font-style:normal;font-size:12px}
+.ticker-admin-grid{display:grid;grid-template-columns:minmax(310px,.9fr) minmax(0,1.4fr);gap:18px;align-items:start}
+.ticker-switch-row{display:flex;align-items:flex-start;gap:10px;padding:11px 13px;border:1px solid #e2e8f0;border-radius:11px;background:#f8fafc;cursor:pointer;margin:0}
+.ticker-switch-row input{margin-top:3px;width:16px;height:16px;accent-color:#5a48da;flex:0 0 auto}
+.ticker-switch-row strong{display:block;font-size:12.5px;color:#0f172a}
+.ticker-switch-row small{display:block;margin-top:2px;font-size:11px;color:#64748b}
+.ticker-switch-row.compact{align-items:center;padding:8px 11px;font-size:12px;color:#334155}
+.ticker-switch-row.compact input{margin-top:0}
+.ticker-state-pill{display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap}
+.ticker-state-pill.tone-success{background:#ccfbf1;color:#0f766e}
+.ticker-state-pill.tone-warning{background:#dbeafe;color:#1d4ed8}
+.ticker-state-pill.tone-danger{background:#fee2e2;color:#b91c1c}
+.ticker-state-pill.tone-neutral{background:#f1f5f9;color:#475569}
+@media(max-width:1100px){.ticker-admin-grid{grid-template-columns:1fr}}
+@media(max-width:680px){.ticker-preview-bar{flex-direction:column;align-items:flex-start}.ticker-preview-left{border-right:0;padding-right:0}}

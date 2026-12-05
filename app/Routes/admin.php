@@ -183,6 +183,15 @@ $router->post('/admin/documents/{id}/delete', [\App\Controllers\Admin\PartnerDoc
 $router->get('/admin/documents/{id}/view', [\App\Controllers\Admin\PartnerDocumentsController::class, 'viewDocument']);
 $router->get('/admin/documents/{id}/download', [\App\Controllers\Admin\PartnerDocumentsController::class, 'download']);
 
+$router->get('/admin/announcements', [\App\Controllers\Admin\AnnouncementsController::class, 'index']);
+$router->get('/admin/announcements/create', [\App\Controllers\Admin\AnnouncementsController::class, 'create']);
+$router->post('/admin/announcements/store', [\App\Controllers\Admin\AnnouncementsController::class, 'store']);
+$router->get('/admin/announcements/edit/{id}', [\App\Controllers\Admin\AnnouncementsController::class, 'edit']);
+$router->post('/admin/announcements/update/{id}', [\App\Controllers\Admin\AnnouncementsController::class, 'update']);
+$router->post('/admin/announcements/{id}/status', [\App\Controllers\Admin\AnnouncementsController::class, 'status']);
+$router->post('/admin/announcements/delete/{id}', [\App\Controllers\Admin\AnnouncementsController::class, 'destroy']);
+$router->post('/admin/announcements/settings', [\App\Controllers\Admin\AnnouncementsController::class, 'saveSettings']);
+
 $router->get('/admin/tenders/import', [\App\Controllers\Admin\ModulesController::class, 'importForm']);
 $router->get('/admin/tenders/import-template', [\App\Controllers\Admin\ModulesController::class, 'importTemplate']);
 $router->post('/admin/tenders/import', [\App\Controllers\Admin\ModulesController::class, 'import']);
