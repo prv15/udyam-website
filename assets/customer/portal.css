@@ -89,11 +89,9 @@ body.portal-menu-open{overflow:hidden}
 .tender-mini-title strong{display:block;font-size:11.5px;color:var(--ink)}
 .tender-mini-title small{font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
 .tender-mini-meta,.tender-mini-date{font-size:11px;color:#4a5578}
-.tender-blur{display:inline-block;filter:blur(5px);user-select:none;opacity:.65}
 .tender-detail{display:inline-flex;align-items:center;gap:6px;color:var(--blue);font-weight:700;font-size:11px}
 .tender-unlock{display:inline-flex;align-items:center;gap:6px;color:#5937c9;font-weight:800;font-size:11px}
 .tender-unlock span{display:grid;place-items:center;width:19px;height:19px;border-radius:50%;background:#f0edff}
-.is-locked .tender-mini-row:hover .tender-blur{filter:blur(3px)}
 .portal-search{position:relative;flex:0 1 420px;display:flex;align-items:center;gap:10px;height:42px;padding:0 14px;border:1px solid var(--line);border-radius:11px;background:#f7f8fc}
 .portal-search:focus-within{border-color:var(--violet);background:#fff;box-shadow:0 0 0 4px rgba(103,71,239,.09)}
 .portal-search i{width:16px;height:16px;color:#929db2;flex:none}

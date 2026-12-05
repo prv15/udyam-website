@@ -332,19 +332,17 @@ $ecosystemIcon = static function (string $name): string {
         <div class="tender-table"><table><thead><tr><th>Title</th><th>Department</th><th>Closing Date</th><th aria-label="Actions"></th></tr></thead><tbody>
             <?php foreach ($tenders as $item): ?>
                 <?php
-                $titleWords = preg_split('/\s+/', trim((string) ($item['title'] ?? '')), 2);
-                $titleLead = $titleWords[0] ?? '';
-                $titleRest = $titleWords[1] ?? '';
+                $titleText = trim((string) ($item['title'] ?? ''));
                 $closingDate = trim((string) ($item['closing_date'] ?? ''));
                 $dateLabel = $closingDate;
                 if ($closingDate !== '') {
                     try { $dateLabel = (new DateTimeImmutable($closingDate))->format('d M Y'); } catch (Throwable) {}
                 }
                 ?>
-                <tr class="<?= $hasTenderAccess ? '' : 'tender-locked' ?>" data-tender-type="<?= htmlspecialchars(strtolower((string) ($item['type'] ?? 'tender'))) ?>">
-                    <td data-label="Title"><strong><?= htmlspecialchars($titleLead) ?><?php if (!$hasTenderAccess && $titleRest !== ''): ?> <span class="tender-blur"><?= htmlspecialchars($titleRest) ?></span><?php elseif ($hasTenderAccess): ?> <?= htmlspecialchars($titleRest) ?><?php endif; ?></strong><small><?= htmlspecialchars(ucfirst((string) ($item['type'] ?? 'Tender'))) ?></small></td>
-                    <td data-label="Department" class="<?= $hasTenderAccess ? '' : 'tender-blur' ?>"><?= htmlspecialchars($item['department'] ?? '') ?></td>
-                    <td data-label="Closing Date" class="<?= $hasTenderAccess ? '' : 'tender-blur' ?>"><time datetime="<?= htmlspecialchars($closingDate) ?>"><?= htmlspecialchars($dateLabel) ?></time></td>
+                <tr data-tender-type="<?= htmlspecialchars(strtolower((string) ($item['type'] ?? 'tender'))) ?>">
+                    <td data-label="Title"><strong><?= htmlspecialchars($titleText) ?></strong><small><?= htmlspecialchars(ucfirst((string) ($item['type'] ?? 'Tender'))) ?></small></td>
+                    <td data-label="Department"><?= htmlspecialchars($item['department'] ?? '') ?></td>
+                    <td data-label="Closing Date"><time datetime="<?= htmlspecialchars($closingDate) ?>"><?= htmlspecialchars($dateLabel) ?></time></td>
                     <td><?php if ($hasTenderAccess): ?><a class="tender-detail" href="<?= htmlspecialchars($item['document_url'] ?? '#') ?>">View Details <span>→</span></a><?php else: ?><a class="tender-unlock" href="<?= htmlspecialchars(url('/customer/plans')) ?>">Subscribe to unlock <span>↗</span></a><?php endif; ?></td>
                 </tr>
             <?php endforeach; ?>
