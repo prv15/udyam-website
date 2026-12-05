@@ -23,11 +23,11 @@ final class AnnouncementsController extends AdminController
         $user = $this->shared['user'];
         $this->render('announcements/index', [
             'title' => 'Announcements & Alerts',
-            'items' => $this->ticker->allForAdmin(),
-            'settings' => $this->ticker->settings(),
+            'announcements' => $this->ticker->allForAdmin(),
+            'tickerSettings' => $this->ticker->settings(),
             'previewPayload' => $this->ticker->publicTickerPayload(),
-            'today' => AnnouncementTickerService::todayDate(),
-            'themes' => AnnouncementTickerService::GRADIENT_THEMES,
+            'todayDate' => AnnouncementTickerService::todayDate(),
+            'gradientThemes' => AnnouncementTickerService::GRADIENT_THEMES,
             'canCreate' => $this->permissions->can($user, 'announcements', 'create'),
             'canEdit' => $this->permissions->can($user, 'announcements', 'edit'),
             'canDelete' => $this->permissions->can($user, 'announcements', 'delete'),

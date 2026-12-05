@@ -1,9 +1,9 @@
 <?php
-$settings = $settings ?? [];
-$items = $items ?? [];
+$settings = $tickerSettings ?? [];
+$announcements = $announcements ?? [];
 $previewPayload = $previewPayload ?? ['settings' => $settings, 'items' => [], 'theme_css' => '', 'should_render' => false];
-$themes = $themes ?? [];
-$today = (string) ($today ?? date('Y-m-d'));
+$themes = $gradientThemes ?? [];
+$today = (string) ($todayDate ?? date('Y-m-d'));
 
 $stateLabels = [
     'live' => ['Live on Website', 'success'],
@@ -54,12 +54,12 @@ $stateLabels = [
             </div>
         <?php endif; ?>
         <div class="ticker-preview-track">
-            <?php if (!$settings['is_enabled']): ?>
+            <?php if (empty($settings['is_enabled'])): ?>
                 <em>Ticker is currently disabled in Settings below.</em>
             <?php elseif (!$liveItems): ?>
-                <em>No active announcements for today. Add one or set an open / future Visible Till Date.</em>
+                <em>No active announcements yet. Click &ldquo;Add Announcement / Alert&rdquo; to display alerts on the live website.</em>
             <?php else: foreach ($liveItems as $pItem): ?>
-                <span><b><?= htmlspecialchars((string) $pItem['display_badge']) ?></b> <?= htmlspecialchars((string) $pItem['title']) ?></span>
+                <span><b><?= htmlspecialchars((string) ($pItem['display_badge'] ?? 'Announcement')) ?></b> <?= htmlspecialchars((string) ($pItem['title'] ?? '')) ?></span>
             <?php endforeach; endif; ?>
         </div>
     </div>
@@ -134,7 +134,7 @@ $stateLabels = [
     <section class="card">
         <div class="card-header" style="padding:18px 20px;border-bottom:1px solid #edf0f5;display:flex;align-items:center;justify-content:space-between;gap:12px;">
             <div>
-                <h3 style="margin:0;font-size:15px;color:#17254d;">Scheduled &amp; Active Alerts (<?= count($items) ?>)</h3>
+                <h3 style="margin:0;font-size:15px;color:#17254d;">Scheduled &amp; Active Alerts (<?= count($announcements) ?>)</h3>
                 <p style="margin:4px 0 0;font-size:11.5px;color:#64748b;">Entries scroll right-to-left in order. Alerts with a Visible Till Date expire automatically after that date.</p>
             </div>
         </div>
@@ -151,25 +151,28 @@ $stateLabels = [
                     </tr>
                 </thead>
                 <tbody>
-                    <?php if (!$items): ?>
+                    <?php if (!$announcements): ?>
                         <tr><td colspan="6" style="padding:36px;text-align:center;color:#64748b;">No announcements created yet. Click <strong>Add Announcement / Alert</strong> to publish your first message.</td></tr>
-                    <?php else: foreach ($items as $item):
-                        [$stateText, $stateTone] = $stateLabels[$item['schedule_state']] ?? ['Inactive', 'neutral'];
+                    <?php else: foreach ($announcements as $ann):
+                        $schedState = (string) ($ann['schedule_state'] ?? 'inactive');
+                        [$stateText, $stateTone] = $stateLabels[$schedState] ?? ['Inactive', 'neutral'];
+                        $visFrom = (string) ($ann['visible_from'] ?? '');
+                        $visTill = (string) ($ann['visible_till'] ?? '');
                     ?>
                         <tr>
-                            <td><strong>#<?= (int) ($item['sort_order'] ?? 0) ?></strong></td>
+                            <td><strong>#<?= (int) ($ann['sort_order'] ?? 0) ?></strong></td>
                             <td>
-                                <strong style="color:#0f172a;display:block;max-width:420px;"><?= htmlspecialchars((string) $item['title']) ?></strong>
-                                <?php if (!empty($item['link_url'])): ?>
-                                    <small class="table-subtext">Link: <a href="<?= htmlspecialchars(url((string) $item['link_url'])) ?>" target="_blank" rel="noopener"><?= htmlspecialchars((string) ($item['link_label'] ?: $item['link_url'])) ?></a></small>
+                                <strong style="color:#0f172a;display:block;max-width:420px;"><?= htmlspecialchars((string) ($ann['title'] ?? '')) ?></strong>
+                                <?php if (!empty($ann['link_url'])): ?>
+                                    <small class="table-subtext">Link: <a href="<?= htmlspecialchars(url((string) $ann['link_url'])) ?>" target="_blank" rel="noopener"><?= htmlspecialchars((string) (($ann['link_label'] ?? '') ?: $ann['link_url'])) ?></a></small>
                                 <?php endif; ?>
                             </td>
-                            <td><span class="badge"><?= htmlspecialchars((string) $item['display_badge']) ?></span></td>
+                            <td><span class="badge"><?= htmlspecialchars((string) ($ann['display_badge'] ?? 'Announcement')) ?></span></td>
                             <td>
                                 <small class="table-subtext">
-                                    <?php if ($item['visible_from'] !== ''): ?>From: <b><?= htmlspecialchars(date('d M Y', strtotime($item['visible_from']))) ?></b><br><?php endif; ?>
-                                    <?php if ($item['visible_till'] !== ''): ?>
-                                        Till: <b><?= htmlspecialchars(date('d M Y', strtotime($item['visible_till']))) ?></b>
+                                    <?php if ($visFrom !== ''): ?>From: <b><?= htmlspecialchars(date('d M Y', strtotime($visFrom))) ?></b><br><?php endif; ?>
+                                    <?php if ($visTill !== ''): ?>
+                                        Till: <b><?= htmlspecialchars(date('d M Y', strtotime($visTill))) ?></b>
                                     <?php else: ?>
                                         Till: <b>No expiry (until turned off)</b>
                                     <?php endif; ?>
@@ -181,14 +184,14 @@ $stateLabels = [
                             <td>
                                 <div class="row-actions">
                                     <?php if ($canEdit): ?>
-                                        <form method="post" action="<?= htmlspecialchars(url('/admin/announcements/' . $item['id'] . '/status')) ?>">
+                                        <form method="post" action="<?= htmlspecialchars(url('/admin/announcements/' . (int) $ann['id'] . '/status')) ?>">
                                             <?= csrf_field() ?>
-                                            <button class="btn btn-sm" type="submit" title="<?= $item['status'] === 'active' ? 'Pause' : 'Activate' ?>"><?= $item['status'] === 'active' ? 'Pause' : 'Activate' ?></button>
+                                            <button class="btn btn-sm" type="submit" title="<?= ($ann['status'] ?? '') === 'active' ? 'Pause' : 'Activate' ?>"><?= ($ann['status'] ?? '') === 'active' ? 'Pause' : 'Activate' ?></button>
                                         </form>
-                                        <a class="btn btn-sm" href="<?= htmlspecialchars(url('/admin/announcements/edit/' . $item['id'])) ?>">Edit</a>
+                                        <a class="btn btn-sm" href="<?= htmlspecialchars(url('/admin/announcements/edit/' . (int) $ann['id'])) ?>">Edit</a>
                                     <?php endif; ?>
                                     <?php if ($canDelete): ?>
-                                        <form method="post" action="<?= htmlspecialchars(url('/admin/announcements/delete/' . $item['id'])) ?>" onsubmit="return confirm('Delete this announcement?')">
+                                        <form method="post" action="<?= htmlspecialchars(url('/admin/announcements/delete/' . (int) $ann['id'])) ?>" onsubmit="return confirm('Delete this announcement?')">
                                             <?= csrf_field() ?>
                                             <button class="btn btn-sm btn-danger" type="submit">Delete</button>
                                         </form>
