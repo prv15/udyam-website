@@ -44,6 +44,8 @@ final class HomeService
             $sections[$section['section_key']] = $data;
         }
 
+        $sections = self::normalizePublicResourceLinks($sections);
+
         $viewer = Session::get('customer_user', []);
         $hasTenderAccess = false;
         if (is_array($viewer) && ($viewer['user_type'] ?? '') === 'customer' && !empty($viewer['id'])) {
@@ -78,5 +80,29 @@ final class HomeService
         if ($id < 1) return null;
         $media = $this->media->find($id);
         return $media ? media_url($media) : null;
+    }
+
+    /** Ensure Resources navigation / footer links for Notices & Tenders resolve to the public directory page. */
+    public static function normalizePublicResourceLinks(array $sections): array
+    {
+        foreach (['header', 'footer'] as $sectionKey) {
+            if (!isset($sections[$sectionKey]['resource_links']) || !is_array($sections[$sectionKey]['resource_links'])) {
+                continue;
+            }
+            foreach ($sections[$sectionKey]['resource_links'] as &$item) {
+                if (!is_array($item)) {
+                    continue;
+                }
+                $label = strtolower(trim((string) ($item['label'] ?? '')));
+                $url = strtolower(trim((string) ($item['url'] ?? '')));
+                if ((str_contains($label, 'notice') && str_contains($label, 'tender'))
+                    || in_array($url, ['/#tenders', '#tenders', '/notices-tenders', '/tenders'], true)) {
+                    $item['url'] = '/notice-tender';
+                }
+            }
+            unset($item);
+        }
+
+        return $sections;
     }
 }

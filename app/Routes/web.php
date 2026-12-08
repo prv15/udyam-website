@@ -12,12 +12,17 @@ use App\Controllers\Website\InvoiceController;
 use App\Controllers\Website\PayyantraWebhookController;
 use App\Controllers\Website\SubscriptionPlansController;
 use App\Controllers\Website\DigitalBusinessCardController;
+use App\Controllers\Website\TendersController;
 
 $router->get('/', [HomeController::class, 'index']);
 $router->get('/home', [HomeController::class, 'index']);
 
 $router->get('/about', [AboutController::class, 'index']);
 $router->get('/subscription-plans', [SubscriptionPlansController::class, 'index']);
+$router->get('/notice-tender', [TendersController::class, 'index']);
+$router->get('/notice-tender/{id}', [TendersController::class, 'show']);
+$router->get('/notices-tenders', [TendersController::class, 'index']);
+$router->get('/tenders', [TendersController::class, 'index']);
 
 $router->get('/blog/{slug}', [BlogController::class, 'show']);
 $router->post('/newsletter/subscribe', [NewsletterController::class, 'store']);

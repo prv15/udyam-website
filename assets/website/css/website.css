@@ -1533,3 +1533,330 @@ html.has-udyam-ticker{scroll-padding-top:var(--udyam-scroll-pad,162px)}
     .udyam-ticker-viewport{overflow-x:auto}
     .udyam-ticker-group[aria-hidden="true"]{display:none}
 }
+
+/* Public Notices & Tenders directory and detail views */
+.tender-title-link{color:inherit;text-decoration:none;transition:color .2s ease}
+.tender-title-link:hover{color:#3658df}
+.page-notices-tenders{background:linear-gradient(180deg,#f6f8fd 0%,#ffffff 28%)}
+.tender-stats-wrap{position:relative;z-index:2;max-width:1440px;margin:clamp(-46px,-3vw,-24px) auto 0;padding:0 clamp(16px,4vw,56px)}
+.tender-stats-band{
+    display:grid;
+    grid-template-columns:repeat(4,minmax(0,1fr));
+    border-radius:22px;
+    padding:20px clamp(16px,2.4vw,32px);
+    background:linear-gradient(102deg,#071944 0%,#102b68 56%,#27167c 100%);
+    box-shadow:0 20px 55px #07184b26;
+    border:1px solid #ffffff1a;
+}
+.tender-stats-band>div{
+    display:flex;
+    flex-direction:column;
+    gap:4px;
+    padding:8px clamp(12px,1.5vw,24px);
+    border-right:1px solid #ffffff1c;
+}
+.tender-stats-band>div:last-child{border-right:0}
+.tender-stats-band strong{
+    font-family:'Cormorant Garamond',Georgia,serif;
+    font-size:clamp(1.75rem,2.4vw,2.4rem);
+    font-weight:600;
+    line-height:1;
+    color:#f3bf4b;
+}
+.tender-stats-band small{font-size:.74rem;color:#d2dcf0;font-weight:500}
+.public-tender-section{max-width:1440px;margin:0 auto;padding:clamp(32px,4vw,52px) clamp(16px,4vw,56px) clamp(48px,6vw,78px)}
+.public-tender-card{
+    background:#fff;
+    border:1px solid #e4e8f2;
+    border-radius:26px;
+    padding:clamp(22px,3vw,40px);
+    box-shadow:0 18px 55px #07184b0a;
+}
+.public-tender-head{display:flex;align-items:flex-end;justify-content:space-between;gap:22px;flex-wrap:wrap;margin-bottom:24px}
+.public-tender-kicker{
+    display:inline-flex;
+    padding:8px 14px;
+    border-radius:999px;
+    background:#f3f6ff;
+    color:#365fdf;
+    font-size:.66rem;
+    font-weight:800;
+    text-transform:uppercase;
+    letter-spacing:.12em;
+}
+.public-tender-head h2,.tender-detail-main h2{
+    margin:14px 0 0;
+    font-family:'Cormorant Garamond',Georgia,serif;
+    font-size:clamp(1.9rem,2.8vw,2.6rem)!important;
+    font-weight:600!important;
+    line-height:1.05!important;
+    color:#111d42;
+}
+.public-tender-tabs{display:flex;gap:8px;flex-wrap:wrap}
+.public-tender-tab{
+    display:inline-flex;
+    align-items:center;
+    gap:8px;
+    padding:10px 16px;
+    border-radius:999px;
+    border:1px solid #e5e9f2;
+    background:#f6f8fc;
+    color:#1b2340;
+    font-size:.78rem;
+    font-weight:700;
+    text-decoration:none;
+    transition:background .2s ease,color .2s ease,border-color .2s ease,transform .2s ease;
+}
+.public-tender-tab:hover{border-color:#6843ed;transform:translateY(-2px)}
+.public-tender-tab b{
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    min-width:22px;
+    height:20px;
+    padding:0 6px;
+    border-radius:999px;
+    background:#ffffff;
+    color:#3658df;
+    font-size:.68rem;
+    font-weight:800;
+}
+.public-tender-tab.is-active{
+    background:linear-gradient(120deg,#304fd4,#5b44e0);
+    border-color:transparent;
+    color:#fff;
+    box-shadow:0 10px 24px #3658df30;
+}
+.public-tender-tab.is-active b{background:#ffffff24;color:#fff}
+.public-tender-filters{
+    display:grid;
+    grid-template-columns:minmax(220px,1.5fr) repeat(3,minmax(145px,1fr)) auto;
+    gap:10px;
+    padding:14px;
+    border:1px solid #e7ebf4;
+    border-radius:18px;
+    background:#f8f9fd;
+    margin-bottom:18px;
+}
+.public-tender-search{
+    position:relative;
+    display:flex;
+    align-items:center;
+    gap:9px;
+    min-height:44px;
+    padding:0 14px;
+    border:1px solid #dde3ef;
+    border-radius:12px;
+    background:#fff;
+}
+.public-tender-search:focus-within,.public-tender-filters select:focus,.public-tender-perpage select:focus{
+    border-color:#6240ce;
+    box-shadow:0 0 0 3px #6240ce17;
+    outline:0;
+}
+.public-tender-search svg{width:16px;height:16px;color:#78849e;flex:0 0 auto}
+.public-tender-search input{width:100%;min-width:0;border:0;background:transparent;outline:0;font-size:.82rem;color:#142147}
+.public-tender-filters select{
+    min-height:44px;
+    padding:0 12px;
+    border:1px solid #dde3ef;
+    border-radius:12px;
+    background:#fff;
+    color:#1c284b;
+    font-size:.8rem;
+    font-weight:500;
+    cursor:pointer;
+}
+.public-tender-reset{
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    min-height:44px;
+    padding:0 16px;
+    border:1px solid #dcd4fa;
+    border-radius:12px;
+    background:#f3f0ff;
+    color:#5432c8;
+    font-size:.76rem;
+    font-weight:750;
+    text-decoration:none;
+    white-space:nowrap;
+}
+.public-tender-reset:hover{background:#5432c8;color:#fff}
+.public-tender-meta-bar{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin:0 0 14px}
+.public-tender-meta-bar p{margin:0;font-size:.8rem;color:#5c6780}
+.public-tender-meta-bar strong{color:#142044}
+.public-tender-perpage{display:inline-flex;align-items:center;gap:8px;font-size:.78rem;color:#5c6780;font-weight:600}
+.public-tender-perpage select{padding:6px 10px;border:1px solid #dde3ef;border-radius:9px;background:#fff;color:#142044;font-size:.78rem;font-weight:600}
+.public-tender-table{padding:0!important;border:1px solid #e5e9f2;border-radius:18px;overflow:hidden}
+.public-tender-table table{width:100%;border-collapse:collapse}
+.public-tender-table th{padding:15px 18px;background:#f8f9fc;color:#636e86;font-size:.69rem;font-weight:750;text-transform:uppercase;letter-spacing:.06em;text-align:left}
+.public-tender-table td{padding:18px!important;border-bottom:1px solid #eef1f7;vertical-align:middle}
+.public-tender-table tbody tr:last-child td{border-bottom:0}
+.public-tender-table tbody tr:hover{background:#fafbff;box-shadow:inset 3px 0 #6240ce}
+.public-tender-badges,.tender-detail-badges{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:7px}
+.tender-type-pill,.tender-state-pill{
+    display:inline-flex;
+    align-items:center;
+    padding:3px 9px;
+    border-radius:999px;
+    font-size:.64rem;
+    font-weight:800;
+    letter-spacing:.05em;
+    text-transform:uppercase;
+}
+.tender-type-pill.type-tender{background:#f3f0ff;color:#5b37cf}
+.tender-type-pill.type-notice{background:#ecf8f8;color:#0e7c86}
+.tender-type-pill.type-corrigendum{background:#fff6e5;color:#b27210}
+.tender-state-pill.state-active,.tender-state-pill.state-open{background:#eafaf1;color:#157a47}
+.tender-state-pill.state-soon{background:#fff4e2;color:#b5650c}
+.tender-state-pill.state-closed{background:#f1f3f7;color:#64708a}
+.public-tender-table td[data-label="Opportunity"] strong{display:block;font-size:.9rem;font-weight:650;line-height:1.45;color:#152144}
+.public-tender-authority{display:block;font-size:.82rem;line-height:1.45;color:#33405b;font-weight:500}
+.public-tender-region{display:inline-flex;padding:4px 10px;border-radius:999px;background:#f4f6fb;color:#354468;font-size:.72rem;font-weight:650;white-space:nowrap}
+.public-tender-date{display:block;font-size:.82rem;font-weight:650;color:#1b284d;white-space:nowrap}
+.public-tender-mode{display:block;margin-top:4px;font-size:.7rem;color:#6d7790}
+.public-tender-row-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;white-space:nowrap}
+.public-tender-doc{
+    display:inline-flex;
+    align-items:center;
+    padding:5px 10px;
+    border:1px solid #d9e1f4;
+    border-radius:999px;
+    background:#f6f8ff;
+    color:#2949b8;
+    font-size:.72rem;
+    font-weight:750;
+    text-decoration:none;
+    transition:background .18s ease,color .18s ease;
+}
+.public-tender-doc:hover{background:#2949b8;color:#fff;border-color:#2949b8}
+.public-tender-pagination{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:26px}
+.public-tender-pagination a{
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    min-width:38px;
+    height:38px;
+    padding:0 12px;
+    border:1px solid #dfe4ef;
+    border-radius:999px;
+    background:#fff;
+    color:#1c294f;
+    font-size:.78rem;
+    font-weight:700;
+    text-decoration:none;
+    transition:border-color .2s ease,background .2s ease,color .2s ease;
+}
+.public-tender-pagination a:hover{border-color:#6240ce;color:#6240ce}
+.public-tender-pagination a.is-active{background:linear-gradient(120deg,#304fd4,#5b44e0);border-color:transparent;color:#fff;box-shadow:0 8px 20px #3658df2b}
+.public-tender-empty{padding:48px 20px;text-align:center}
+.public-tender-empty-icon{display:grid;place-items:center;width:54px;height:54px;margin:0 auto 14px;border-radius:16px;background:#f3f0ff;color:#5f35d5;font-size:1.4rem}
+.public-tender-empty h3{margin:0 0 8px;color:#142147;font-size:1.15rem}
+.public-tender-empty p{max-width:460px;margin:0 auto 18px;color:#66728c;font-size:.86rem;line-height:1.6}
+
+/* Tender detail page */
+.sectioned-page .tender-detail-hero{min-height:clamp(360px,38vw,460px)!important}
+.tender-detail-hero-content{width:min(940px,100%)}
+.tender-detail-hero-content h1{font-size:clamp(2rem,3.6vw,3.35rem)!important;line-height:1.06!important;max-width:880px;margin:16px 0 20px!important}
+.tender-back-link{
+    display:inline-flex;
+    align-items:center;
+    gap:7px;
+    margin-bottom:18px;
+    padding:8px 14px;
+    border:1px solid #ffffff38;
+    border-radius:999px;
+    background:#ffffff14;
+    color:#fff;
+    font-size:.76rem;
+    font-weight:700;
+    text-decoration:none;
+    backdrop-filter:blur(8px);
+    transition:background .2s ease,transform .2s ease;
+}
+.tender-back-link:hover{background:#ffffff26;transform:translateX(-3px)}
+.tender-detail-hero-meta{display:flex;flex-wrap:wrap;gap:12px 22px;color:#e3eaf7;font-size:.84rem}
+.tender-detail-hero-meta strong{color:#f3bf4b;font-weight:700}
+.tender-detail-layout{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(300px,.9fr);gap:24px;align-items:start}
+.tender-detail-prose{margin:18px 0 26px;color:#394662;font-size:.94rem;line-height:1.85}
+.tender-detail-prose p{margin:0}
+.tender-doc-panel{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:18px;
+    flex-wrap:wrap;
+    padding:22px 24px;
+    border:1px solid #e2e7f4;
+    border-radius:18px;
+    background:linear-gradient(135deg,#f8faff,#f5f2ff);
+}
+.tender-doc-panel strong{display:block;font-size:.95rem;color:#132046;margin-bottom:4px}
+.tender-doc-panel p{margin:0;max-width:520px;font-size:.82rem;line-height:1.6;color:#596682}
+.tender-doc-primary{margin:0!important;flex:0 0 auto}
+.tender-detail-aside{display:grid;gap:20px}
+.tender-facts-card h3{margin:12px 0 16px;font-size:1.15rem;color:#111d42}
+.tender-facts-list{margin:0;display:grid;gap:12px}
+.tender-facts-list>div{display:grid;gap:3px;padding-bottom:12px;border-bottom:1px solid #edf0f6}
+.tender-facts-list>div:last-child{padding-bottom:0;border-bottom:0}
+.tender-facts-list dt{font-size:.69rem;font-weight:750;text-transform:uppercase;letter-spacing:.06em;color:#6f7b96}
+.tender-facts-list dd{margin:0;font-size:.86rem;font-weight:600;color:#142146;line-height:1.45}
+.tender-support-box{
+    padding:28px;
+    border-radius:24px;
+    background:linear-gradient(140deg,#081946,#1f2d7e 56%,#4525a8);
+    color:#fff;
+    box-shadow:0 20px 50px #08184526;
+}
+.tender-support-eyebrow{font-size:.65rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:#f3bf4b}
+.tender-support-box h3{margin:10px 0 10px;font-family:'Cormorant Garamond',Georgia,serif;font-size:1.65rem;line-height:1.1;color:#fff}
+.tender-support-box p{margin:0 0 20px;font-size:.82rem;line-height:1.65;color:#dbe3f5}
+.tender-support-box a{display:inline-flex;align-items:center;gap:10px;padding:12px 20px;border-radius:999px;background:#fff;color:#132354;font-size:.8rem;font-weight:800;text-decoration:none;transition:transform .2s ease}
+.tender-support-box a:hover{transform:translateY(-2px)}
+.tender-related-wrap{margin-top:42px}
+.tender-related-head{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:18px}
+.tender-related-head h3{margin:0;font-family:'Cormorant Garamond',Georgia,serif;font-size:1.75rem;color:#111d42}
+.tender-related-head a{color:#3658df;font-size:.82rem;font-weight:800;text-decoration:none}
+.tender-related-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.tender-related-card{
+    display:flex;
+    flex-direction:column;
+    gap:10px;
+    padding:22px;
+    border:1px solid #e4e8f2;
+    border-radius:20px;
+    background:#fff;
+    text-decoration:none;
+    box-shadow:0 12px 32px #07184b08;
+    transition:transform .25s ease,border-color .25s ease,box-shadow .25s ease;
+}
+.tender-related-card:hover{transform:translateY(-5px);border-color:#6843ed;box-shadow:0 20px 45px #2e167d14}
+.tender-related-card strong{font-size:.9rem;line-height:1.45;color:#142147;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.tender-related-card small{font-size:.76rem;color:#626e87}
+.tender-related-card footer{margin-top:auto;padding-top:12px;border-top:1px solid #eef1f7;display:flex;align-items:center;justify-content:space-between;font-size:.75rem}
+.tender-related-card time{color:#4b5772;font-weight:600}
+.tender-related-card b{color:#3658df}
+
+@media(max-width:1080px){
+    .public-tender-filters{grid-template-columns:1fr 1fr}
+    .public-tender-search{grid-column:1/-1}
+    .tender-detail-layout{grid-template-columns:1fr}
+    .tender-related-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:780px){
+    .tender-stats-wrap{margin-top:18px}
+    .tender-stats-band{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+    .tender-stats-band>div{border-right:0;border-bottom:1px solid #ffffff1c;padding-bottom:12px}
+    .tender-stats-band>div:nth-last-child(-n+2){border-bottom:0;padding-bottom:8px}
+    .public-tender-filters{grid-template-columns:1fr}
+    .public-tender-table thead{display:none}
+    .public-tender-table table,.public-tender-table tbody,.public-tender-table tr,.public-tender-table td{display:block;width:100%}
+    .public-tender-table tbody tr{padding:16px;border-bottom:1px solid #e6eaf2}
+    .public-tender-table tbody tr:last-child{border-bottom:0}
+    .public-tender-table td{padding:6px 0!important;border:0}
+    .public-tender-table td::before{content:attr(data-label);display:block;margin-bottom:3px;color:#7a8499;font-size:.64rem;font-weight:800;text-transform:uppercase;letter-spacing:.06em}
+    .public-tender-actions-cell::before{display:none!important}
+    .public-tender-row-actions{justify-content:flex-start;margin-top:8px}
+    .tender-related-grid{grid-template-columns:1fr}
+}

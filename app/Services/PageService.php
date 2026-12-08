@@ -77,6 +77,6 @@ class PageService extends Service
             }
             $chrome[$key] = $data;
         }
-        return $chrome;
+        return HomeService::normalizePublicResourceLinks($chrome);
     }
 }

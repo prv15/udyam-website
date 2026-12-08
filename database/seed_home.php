@@ -75,7 +75,7 @@ $defaults = [
         ],
         'resources_label' => 'Resources',
         'resource_links' => [
-            ['label' => 'Notice & Tender', 'description' => 'Latest opportunities and notices', 'url' => '/#tenders', 'icon' => '▤'],
+            ['label' => 'Notice & Tender', 'description' => 'Latest opportunities and notices', 'url' => '/notice-tender', 'icon' => '▤'],
             ['label' => 'Knowledge Center', 'description' => 'Research, insights and ideas', 'url' => '/#knowledge-centre', 'icon' => '▥'],
             ['label' => 'Downloads', 'description' => 'Reports, documents and publications', 'url' => '/#featured-insight', 'icon' => '↓'],
             ['label' => 'Resource Center', 'description' => 'Tools and institutional resources', 'url' => '/#resource-center', 'icon' => '◇'],

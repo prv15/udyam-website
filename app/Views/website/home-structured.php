@@ -314,7 +314,7 @@ $ecosystemIcon = static function (string $name): string {
         <span class="tender-kicker">Government Updates</span>
         <h2><?= htmlspecialchars($tenderSection['heading'] ?? 'Notices & Tenders') ?></h2>
         <p><?= nl2br(htmlspecialchars($tenderSection['description'] ?? '')) ?></p>
-        <?php if ($hasTenderAccess): ?><a href="<?= htmlspecialchars(url('/customer/dashboard#tenders')) ?>"><?= htmlspecialchars($tenderSection['button_label'] ?? 'View All Tenders') ?> <span>→</span></a><?php else: ?><button class="tender-access-trigger" type="button" data-tender-access-open><?= htmlspecialchars($tenderSection['button_label'] ?? 'View All Tenders') ?> <span>→</span></button><?php endif; ?>
+        <a href="<?= htmlspecialchars(url('/notice-tender')) ?>"><?= htmlspecialchars($tenderSection['button_label'] ?? 'View All Tenders') ?> <span>→</span></a>
         <svg class="tender-megaphone" viewBox="0 0 120 120" aria-hidden="true">
             <path d="M20 55h20l42-24v58L40 65H20V55Z"/><path d="m40 65 8 25H33l-8-25M91 48l13-8m-13 32 13 8M94 60h16"/>
         </svg>
@@ -333,27 +333,29 @@ $ecosystemIcon = static function (string $name): string {
             <?php foreach ($tenders as $item): ?>
                 <?php
                 $titleText = trim((string) ($item['title'] ?? ''));
+                $authorityText = trim((string) ($item['invited_by'] ?? $item['department'] ?? ''));
                 $closingDate = trim((string) ($item['closing_date'] ?? ''));
-                $dateLabel = $closingDate;
+                $dateLabel = trim((string) ($item['deadline_label'] ?? ''));
                 if ($closingDate !== '') {
-                    try { $dateLabel = (new DateTimeImmutable($closingDate))->format('d M Y'); } catch (Throwable) {}
+                    try { $dateLabel = (new DateTimeImmutable($closingDate))->format('d M Y'); } catch (Throwable) { $dateLabel = $closingDate; }
+                }
+                if ($dateLabel === '') {
+                    $dateLabel = 'Open throughout year';
                 }
                 ?>
                 <tr data-tender-type="<?= htmlspecialchars(strtolower((string) ($item['type'] ?? 'tender'))) ?>">
-                    <td data-label="Title"><strong><?= htmlspecialchars($titleText) ?></strong><small><?= htmlspecialchars(ucfirst((string) ($item['type'] ?? 'Tender'))) ?></small></td>
-                    <td data-label="Department"><?= htmlspecialchars($item['department'] ?? '') ?></td>
+                    <td data-label="Title"><strong><a class="tender-title-link" href="<?= htmlspecialchars(url('/notice-tender/' . (int) $item['id'])) ?>"><?= htmlspecialchars($titleText) ?></a></strong><small><?= htmlspecialchars(ucfirst((string) ($item['type'] ?? 'Tender'))) ?></small></td>
+                    <td data-label="Department"><?= htmlspecialchars($authorityText !== '' ? $authorityText : '—') ?></td>
                     <td data-label="Closing Date"><time datetime="<?= htmlspecialchars($closingDate) ?>"><?= htmlspecialchars($dateLabel) ?></time></td>
-                    <td><?php if ($hasTenderAccess): ?><a class="tender-detail" href="<?= htmlspecialchars($item['document_url'] ?? '#') ?>">View Details <span>→</span></a><?php else: ?><a class="tender-unlock" href="<?= htmlspecialchars(url('/customer/plans')) ?>">Subscribe to unlock <span>↗</span></a><?php endif; ?></td>
+                    <td><a class="tender-detail" href="<?= htmlspecialchars(url('/notice-tender/' . (int) $item['id'])) ?>">View Details <span>→</span></a></td>
                 </tr>
             <?php endforeach; ?>
             <?php if ($tenders === []): ?><tr class="tender-empty"><td colspan="4">No active notices or tenders.</td></tr><?php endif; ?>
             <tr class="tender-no-results" hidden><td colspan="4">No updates are available in this category.</td></tr>
         </tbody></table></div>
-        <?php if ($hasTenderAccess): ?><a class="tender-all-button" href="<?= htmlspecialchars(url('/customer/dashboard#tenders')) ?>">View All Tenders &amp; Notices <span>→</span></a><?php else: ?><button class="tender-all-button tender-access-trigger" type="button" data-tender-access-open>View All Tenders &amp; Notices <span>→</span></button><?php endif; ?>
+        <a class="tender-all-button" href="<?= htmlspecialchars(url('/notice-tender')) ?>">View All Tenders &amp; Notices <span>→</span></a>
     </div>
 </section><?php endif; ?>
-
-<?php if ($tenderSection && !$hasTenderAccess): ?><div class="tender-access-modal" id="tender-access-modal" aria-hidden="true"><div class="tender-access-backdrop" data-tender-access-close></div><section class="tender-access-dialog" role="dialog" aria-modal="true" aria-labelledby="tender-access-title"><button class="tender-access-close" type="button" data-tender-access-close aria-label="Close"><span></span><span></span></button><div class="tender-access-icon">✦</div><span class="tender-access-kicker">Partner-only opportunity desk</span><h2 id="tender-access-title">Unlock the full tender brief.</h2><p>Join Udyam Ventures as a Partner to view complete notices, tender documents, eligibility details and submission timelines.</p><div class="tender-access-steps"><span><b>1</b> Sign in or create your Partner Portal account</span><span><b>2</b> Choose a subscription plan that fits your organisation</span><span><b>3</b> Access every curated opportunity in one place</span></div><a class="tender-access-portal" href="<?= htmlspecialchars(url($header['portal_url'] ?? '/customer/login')) ?>" target="_blank" rel="noopener">Open Partner Portal <strong>↗</strong></a><small>New to Udyam? You can sign up from the Partner Portal.</small></section></div><script>(()=>{const modal=document.getElementById('tender-access-modal');if(!modal||modal.dataset.ready==='true')return;modal.dataset.ready='true';let last=null;const set=open=>{modal.classList.toggle('is-open',open);modal.setAttribute('aria-hidden',open?'false':'true');document.body.classList.toggle('tender-access-open',open);if(open){last=document.activeElement;setTimeout(()=>modal.querySelector('.tender-access-portal')?.focus(),100)}else last?.focus?.()};document.querySelectorAll('[data-tender-access-open]').forEach(button=>button.addEventListener('click',()=>set(true)));modal.querySelectorAll('[data-tender-access-close]').forEach(button=>button.addEventListener('click',()=>set(false)));window.addEventListener('keydown',event=>{if(event.key==='Escape'&&modal.classList.contains('is-open'))set(false)});})();</script><?php endif; ?>
 
 <?php if (!empty($subscriptionPlans)): ?><section class="home-plans" id="subscription-plans"><div class="home-plans-heading"><span>Udyam Memberships</span><h2>Unlock more of what matters.</h2><p>Receive focused opportunities, notices and a secure space to move your work forward.</p></div><div class="home-plan-list"><?php foreach($subscriptionPlans as $plan):?><article><small><?=htmlspecialchars($plan['category']??'Membership')?></small><h3><?=htmlspecialchars($plan['name'])?></h3><p><?=htmlspecialchars($plan['subtitle']??'')?></p><strong>₹<?=number_format((float)($plan['price']??0),0)?><em>/ <?=htmlspecialchars($plan['billing_cycle']??'month')?></em></strong><div><a href="<?=htmlspecialchars(url('/subscription-plans'))?>">Know More</a><a class="home-plan-subscribe" href="<?=htmlspecialchars(url('/customer/plans'))?>">Subscribe Now <span>→</span></a></div></article><?php endforeach;?></div></section><?php endif; ?>
 

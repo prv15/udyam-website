@@ -315,6 +315,142 @@ final class AdminRecord extends Model
         return $statement->rowCount();
     }
 
+    public function publicTenders(int $page = 1, int $perPage = 12, array $filters = []): array
+    {
+        [$where, $params] = $this->publicTenderConditions($filters);
+        $offset = max(0, ($page - 1) * $perPage);
+        $date = "COALESCE(JSON_UNQUOTE(JSON_EXTRACT(data,'$.closing_date')),'')";
+        $timeline = (string) ($filters['timeline'] ?? 'all');
+
+        $order = match ($timeline) {
+            'closed' => "{$date} DESC, created_at DESC",
+            default => "CASE WHEN status='expired' OR ({$date}<>'' AND {$date}<CURDATE()) THEN 1 ELSE 0 END ASC, CASE WHEN {$date}='' THEN 1 ELSE 0 END ASC, {$date} ASC, sort_order ASC, created_at DESC",
+        };
+
+        $statement = $this->db->prepare("SELECT * FROM admin_records WHERE {$where} ORDER BY {$order} LIMIT :limit OFFSET :offset");
+        foreach ($params as $key => $value) {
+            $statement->bindValue(':' . $key, $value);
+        }
+        $statement->bindValue(':limit', $perPage, PDO::PARAM_INT);
+        $statement->bindValue(':offset', $offset, PDO::PARAM_INT);
+        $statement->execute();
+
+        return array_map([$this, 'hydrate'], $statement->fetchAll());
+    }
+
+    public function publicTendersTotal(array $filters = []): int
+    {
+        [$where, $params] = $this->publicTenderConditions($filters);
+        $statement = $this->db->prepare("SELECT COUNT(*) FROM admin_records WHERE {$where}");
+        $statement->execute($params);
+        return (int) $statement->fetchColumn();
+    }
+
+    public function publicTenderStats(): array
+    {
+        $date = "COALESCE(JSON_UNQUOTE(JSON_EXTRACT(data,'$.closing_date')),'')";
+        $typeExpr = "LOWER(COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data,'$.type')),''), 'tender'))";
+        $row = $this->db->query(
+            "SELECT
+                COUNT(*) AS total_count,
+                SUM(CASE WHEN {$typeExpr}='tender' THEN 1 ELSE 0 END) AS tender_count,
+                SUM(CASE WHEN {$typeExpr}='notice' THEN 1 ELSE 0 END) AS notice_count,
+                SUM(CASE WHEN {$typeExpr}='corrigendum' THEN 1 ELSE 0 END) AS corrigendum_count,
+                SUM(CASE WHEN status IN ('active','published') AND ({$date}='' OR {$date}>=CURDATE()) THEN 1 ELSE 0 END) AS open_count
+             FROM admin_records
+             WHERE module='tenders' AND status IN ('published','active','expired') AND deleted_at IS NULL"
+        )->fetch() ?: [];
+
+        return [
+            'all' => (int) ($row['total_count'] ?? 0),
+            'tender' => (int) ($row['tender_count'] ?? 0),
+            'notice' => (int) ($row['notice_count'] ?? 0),
+            'corrigendum' => (int) ($row['corrigendum_count'] ?? 0),
+            'open' => (int) ($row['open_count'] ?? 0),
+        ];
+    }
+
+    public function publicTenderFilterOptions(): array
+    {
+        $rows = $this->db->query(
+            "SELECT
+                JSON_UNQUOTE(JSON_EXTRACT(data,'$.region')) AS region,
+                COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data,'$.invited_by')),''), NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data,'$.department')),''), '') AS authority
+             FROM admin_records
+             WHERE module='tenders' AND status IN ('published','active','expired') AND deleted_at IS NULL"
+        )->fetchAll();
+
+        $regions = [];
+        $authorities = [];
+        foreach ($rows as $row) {
+            $region = trim((string) ($row['region'] ?? ''));
+            $authority = trim((string) ($row['authority'] ?? ''));
+            if ($region !== '') $regions[$region] = true;
+            if ($authority !== '') $authorities[$authority] = true;
+        }
+        ksort($regions, SORT_NATURAL | SORT_FLAG_CASE);
+        ksort($authorities, SORT_NATURAL | SORT_FLAG_CASE);
+
+        return [
+            'regions' => array_keys($regions),
+            'authorities' => array_keys($authorities),
+        ];
+    }
+
+    public function findPublicTender(int $id): ?array
+    {
+        $statement = $this->db->prepare(
+            "SELECT * FROM admin_records
+             WHERE id = ? AND module = 'tenders' AND status IN ('published','active','expired') AND deleted_at IS NULL
+             LIMIT 1"
+        );
+        $statement->execute([$id]);
+        $record = $statement->fetch();
+        return $record ? $this->hydrate($record) : null;
+    }
+
+    private function publicTenderConditions(array $filters): array
+    {
+        $where = "module='tenders' AND status IN ('published','active','expired') AND deleted_at IS NULL";
+        $params = [];
+
+        $type = strtolower(trim((string) ($filters['type'] ?? 'all')));
+        if (in_array($type, ['tender', 'notice', 'corrigendum'], true)) {
+            $where .= " AND LOWER(COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data,'$.type')),''), 'tender')) = :type";
+            $params['type'] = $type;
+        }
+
+        if (($q = trim((string) ($filters['q'] ?? ''))) !== '') {
+            $where .= ' AND (LOWER(title) LIKE :q_title OR LOWER(data) LIKE :q_data)';
+            $term = '%' . mb_strtolower($q) . '%';
+            $params['q_title'] = $term;
+            $params['q_data'] = $term;
+        }
+
+        if (($region = trim((string) ($filters['region'] ?? ''))) !== '') {
+            $where .= " AND JSON_UNQUOTE(JSON_EXTRACT(data,'$.region')) = :region";
+            $params['region'] = $region;
+        }
+
+        $authorityExpr = "COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data,'$.invited_by')),''), NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data,'$.department')),''), '')";
+        if (($authority = trim((string) ($filters['authority'] ?? ''))) !== '') {
+            $where .= " AND {$authorityExpr} = :authority";
+            $params['authority'] = $authority;
+        }
+
+        $date = "COALESCE(JSON_UNQUOTE(JSON_EXTRACT(data,'$.closing_date')),'')";
+        $timeline = (string) ($filters['timeline'] ?? 'all');
+        if ($timeline === 'open') {
+            $where .= " AND status IN ('active','published') AND ({$date}='' OR {$date}>=CURDATE())";
+        } elseif ($timeline === 'upcoming') {
+            $where .= " AND status IN ('active','published') AND {$date}<>'' AND {$date}>=CURDATE()";
+        } elseif ($timeline === 'closed') {
+            $where .= " AND ({$date}<>'' AND (status='expired' OR {$date}<CURDATE()))";
+        }
+
+        return [$where, $params];
+    }
+
     private function hydrate(array $record): array
     {
         $data = json_decode((string) $record['data'], true);
