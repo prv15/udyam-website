@@ -319,7 +319,7 @@ final class AdminRecord extends Model
     {
         [$where, $params] = $this->publicTenderConditions($filters);
         $offset = max(0, ($page - 1) * $perPage);
-        $date = "COALESCE(JSON_UNQUOTE(JSON_EXTRACT(data,'$.closing_date')),'')";
+        $date = "COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data,'$.closing_date')),'null'),'')";
         $timeline = (string) ($filters['timeline'] ?? 'all');
 
         $order = match ($timeline) {
@@ -346,10 +346,20 @@ final class AdminRecord extends Model
         return (int) $statement->fetchColumn();
     }
 
+    private function normalizedTenderTypeExpr(): string
+    {
+        $rawType = "LOWER(COALESCE(NULLIF(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data,'$.type')),''),'null'),'tender'))";
+        return "CASE
+            WHEN {$rawType} IN ('notice','notices') THEN 'notice'
+            WHEN {$rawType} IN ('corrigendum','corrigenda') THEN 'corrigendum'
+            ELSE 'tender'
+        END";
+    }
+
     public function publicTenderStats(): array
     {
-        $date = "COALESCE(JSON_UNQUOTE(JSON_EXTRACT(data,'$.closing_date')),'')";
-        $typeExpr = "LOWER(COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data,'$.type')),''), 'tender'))";
+        $date = "COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data,'$.closing_date')),'null'),'')";
+        $typeExpr = $this->normalizedTenderTypeExpr();
         $row = $this->db->query(
             "SELECT
                 COUNT(*) AS total_count,
@@ -375,7 +385,7 @@ final class AdminRecord extends Model
         $rows = $this->db->query(
             "SELECT
                 JSON_UNQUOTE(JSON_EXTRACT(data,'$.region')) AS region,
-                COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data,'$.invited_by')),''), NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data,'$.department')),''), '') AS authority
+                COALESCE(NULLIF(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data,'$.invited_by')),''),'null'), NULLIF(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data,'$.department')),''),'null'), '') AS authority
              FROM admin_records
              WHERE module='tenders' AND status IN ('published','active','expired') AND deleted_at IS NULL"
         )->fetchAll();
@@ -385,8 +395,8 @@ final class AdminRecord extends Model
         foreach ($rows as $row) {
             $region = trim((string) ($row['region'] ?? ''));
             $authority = trim((string) ($row['authority'] ?? ''));
-            if ($region !== '') $regions[$region] = true;
-            if ($authority !== '') $authorities[$authority] = true;
+            if ($region !== '' && strtolower($region) !== 'null') $regions[$region] = true;
+            if ($authority !== '' && strtolower($authority) !== 'null') $authorities[$authority] = true;
         }
         ksort($regions, SORT_NATURAL | SORT_FLAG_CASE);
         ksort($authorities, SORT_NATURAL | SORT_FLAG_CASE);
@@ -416,7 +426,7 @@ final class AdminRecord extends Model
 
         $type = strtolower(trim((string) ($filters['type'] ?? 'all')));
         if (in_array($type, ['tender', 'notice', 'corrigendum'], true)) {
-            $where .= " AND LOWER(COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data,'$.type')),''), 'tender')) = :type";
+            $where .= " AND (" . $this->normalizedTenderTypeExpr() . ") = :type";
             $params['type'] = $type;
         }
 
@@ -432,13 +442,13 @@ final class AdminRecord extends Model
             $params['region'] = $region;
         }
 
-        $authorityExpr = "COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data,'$.invited_by')),''), NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data,'$.department')),''), '')";
+        $authorityExpr = "COALESCE(NULLIF(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data,'$.invited_by')),''),'null'), NULLIF(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data,'$.department')),''),'null'), '')";
         if (($authority = trim((string) ($filters['authority'] ?? ''))) !== '') {
             $where .= " AND {$authorityExpr} = :authority";
             $params['authority'] = $authority;
         }
 
-        $date = "COALESCE(JSON_UNQUOTE(JSON_EXTRACT(data,'$.closing_date')),'')";
+        $date = "COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data,'$.closing_date')),'null'),'')";
         $timeline = (string) ($filters['timeline'] ?? 'all');
         if ($timeline === 'open') {
             $where .= " AND status IN ('active','published') AND ({$date}='' OR {$date}>=CURDATE())";
