@@ -1860,3 +1860,169 @@ html.has-udyam-ticker{scroll-padding-top:var(--udyam-scroll-pad,162px)}
     .public-tender-row-actions{justify-content:flex-start;margin-top:8px}
     .tender-related-grid{grid-template-columns:1fr}
 }
+
+/* ==========================================================================
+   Universal Cross-Browser & Multi-Screen-Size Responsive Refinement Layer
+   Covers 320px–2560px+ viewports & Safari / Firefox / Chrome / Edge quirks
+   ========================================================================== */
+@supports not (overflow:clip){
+    html{overflow-x:visible}
+    body{overflow-x:hidden}
+}
+@supports(overflow:clip){
+    html,body,.udyam-home,.sectioned-page,.website-page{overflow-x:clip}
+}
+button,a,input,select,textarea,summary{touch-action:manipulation}
+.public-tender-search input,
+.public-tender-filters select,
+.public-tender-perpage select{
+    -webkit-appearance:none;
+    appearance:none;
+}
+.public-tender-filters select,
+.public-tender-perpage select{
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235a6682' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat:no-repeat;
+    background-position:right 11px center;
+    background-size:15px 15px;
+    padding-right:32px;
+    min-width:0;
+    width:100%;
+    max-width:100%;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    white-space:nowrap;
+}
+.public-tender-perpage select{width:auto;min-width:0}
+.public-tender-filters{
+    grid-template-columns:minmax(0,1.5fr) repeat(3,minmax(0,1fr)) auto;
+}
+.public-tender-filters>*{min-width:0}
+
+/* Safari -webkit-backdrop-filter & dynamic viewport fallbacks */
+.hero-capability-card,
+.inner-hero-content small,
+.statement-card,
+.office-map>a,
+.contact-channel-list a,
+.home-plan-list article,
+.tender-back-link,
+.service-number{
+    -webkit-backdrop-filter:blur(12px);
+}
+@supports(height:100dvh){
+    @media(max-width:700px){
+        .resource-dropdown{max-height:calc(100dvh - 92px)}
+    }
+    @media(max-width:560px){
+        .consultation-dialog{max-height:94dvh}
+    }
+}
+
+/* Ultrawide & centered layout parity */
+.sectioned-page{margin-left:auto;margin-right:auto}
+.sectioned-page .closing-cta{margin-left:clamp(16px,3.2%,48px);margin-right:clamp(16px,3.2%,48px)}
+
+/* Touch devices: show service card Read More CTA without requiring hover */
+@media(hover:none){
+    .services-section .service-card a{opacity:1;visibility:visible;transform:none}
+}
+
+/* Compact laptop / small desktop header & hero fit (1081px–1300px) */
+@media(min-width:1081px) and (max-width:1300px){
+    .site-header{gap:14px;padding:12px clamp(18px,2.4vw,30px)}
+    .site-brand img{width:clamp(145px,12vw,175px);height:auto}
+    .site-header nav{gap:clamp(12px,1.4vw,20px)}
+    .site-header nav a,.resource-trigger{font-size:.78rem;white-space:nowrap}
+    .header-actions{gap:8px}
+    .header-actions .portal-cta,.header-actions .site-cta{min-height:44px;padding:0 14px;font-size:.78rem!important}
+}
+@media(max-width:1260px){
+    .home-hero h1{white-space:normal}
+    .hero-copy .eyebrow{max-width:100%;height:auto;min-height:46px;padding:10px 22px;white-space:normal;text-align:center;line-height:1.4}
+}
+
+/* Fix cascade collisions on tablets (761px–1180px) */
+@media(max-width:1180px){
+    .udyam-home :is(
+        .service-heading h2,.partners h2,.journey-card>h2,.why-card>h2,
+        .focus-panel>h2,.ecosystem-panel>h2,.service-heading>h2,.tender-intro h2
+    ),
+    .sectioned-page :is(.section-heading h2,.faq-section h2){
+        white-space:normal!important;
+        text-wrap:balance;
+    }
+    .home-plan-list{grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr))}
+}
+@media(max-width:1100px){
+    .tenders-section,
+    .journey-why-section{
+        grid-template-columns:1fr!important;
+    }
+    .focus-ecosystem-section{
+        grid-template-columns:repeat(2,minmax(0,1fr));
+    }
+    .focus-ecosystem-section .insight-panel{grid-column:1/-1}
+    .tender-intro{min-height:auto}
+    .why-card{grid-template-columns:minmax(0,1fr) 150px}
+}
+@media(max-width:960px){
+    .public-tender-table th,.public-tender-table td{padding:14px 12px!important}
+    .public-tender-region,.public-tender-date{white-space:normal}
+    .sectioned-page .content-block{grid-template-columns:1fr!important;gap:32px;padding:52px 5vw}
+    .sectioned-page .content-block.reverse div{order:0}
+}
+@media(min-width:621px) and (max-width:920px){
+    .services-section .service-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+}
+@media(min-width:921px) and (max-width:1180px){
+    .services-section .service-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important}
+}
+@media(max-width:820px){
+    .focus-ecosystem-section{grid-template-columns:1fr}
+    .focus-ecosystem-section .insight-panel{grid-column:auto}
+    .hero-visual{overflow:hidden}
+}
+
+/* Fix stacked table horizontal overflow bug on phones (<=780px) */
+@media(max-width:780px){
+    .tender-table,
+    .public-tender-table{
+        overflow-x:visible!important;
+    }
+    .tender-table table,
+    .public-tender-table table{
+        min-width:0!important;
+        width:100%!important;
+    }
+    .public-tender-filters{grid-template-columns:1fr}
+    .public-tender-meta-bar{align-items:flex-start}
+    .public-tender-card{padding:20px 16px;border-radius:20px}
+    .public-tender-section{padding:28px 14px 44px}
+    .tender-stats-wrap{padding:0 14px}
+    .tender-detail-hero-meta{flex-direction:column;gap:8px}
+    .tender-doc-panel{padding:18px 16px}
+    .tender-doc-primary{width:100%;justify-content:center}
+}
+@media(max-width:620px){
+    .services-section .service-grid{grid-template-columns:1fr!important}
+    .why-card{grid-template-columns:1fr!important}
+    .udyam-ticker-left{flex-wrap:wrap;gap:6px;padding:6px 10px}
+    .udyam-ticker-badge{font-size:.62rem;padding:4px 8px}
+    .udyam-ticker-call{font-size:.69rem;padding:4px 8px;max-width:100%;white-space:normal}
+    .footer-bottom nav{gap:14px 20px}
+}
+@media(max-width:420px){
+    .tender-stats-band{grid-template-columns:1fr!important;padding:14px 16px}
+    .tender-stats-band>div{border-right:0!important;border-bottom:1px solid #ffffff1c!important;padding:10px 4px!important}
+    .tender-stats-band>div:last-child{border-bottom:0!important}
+    .public-tender-tabs{display:grid;grid-template-columns:1fr 1fr;width:100%}
+    .public-tender-tab{justify-content:space-between;padding:9px 12px;font-size:.73rem}
+    .tenders-section,.journey-why-section,.services-section,.focus-ecosystem-section,.partners,.closing-cta{
+        margin-left:10px!important;
+        margin-right:10px!important;
+    }
+    .home-plans,.public-plans{margin:20px 10px;padding:24px 14px;border-radius:20px}
+    .public-plan-card{padding:24px 18px}
+    .tender-support-box{padding:22px 18px}
+}
