@@ -15,6 +15,13 @@ class DashboardController extends AdminController
 
     public function index(): void
     {
+        $user = $this->shared['user'];
+        $canViewTeamTodos = $this->permissions->can($user, 'todos', 'view');
+        $canViewHrActivity = $this->permissions->can($user, 'hr_activity', 'view');
+        $canViewTimesheets = $this->permissions->can($user, 'attendance', 'view');
+        $canViewRoster = $this->permissions->can($user, 'roster', 'view');
+        $canViewLeave = $this->permissions->can($user, 'leave', 'view');
+
         $this->render(
             'dashboard/index',
             [
@@ -29,6 +36,22 @@ class DashboardController extends AdminController
                 'activities' => $this->dashboard->recentActivity(),
                 'systemStatus' => $this->dashboard->systemStatus(),
                 'erp' => $this->dashboard->erpOverview(),
+                'commandCenter' => $this->dashboard->commandCenterOverview(
+                    $user,
+                    $canViewTeamTodos,
+                    $canViewHrActivity,
+                    $canViewTimesheets,
+                    $canViewRoster,
+                    $canViewLeave
+                ),
+                'dashPerms' => [
+                    'todos' => $canViewTeamTodos,
+                    'hr_activity' => $canViewHrActivity,
+                    'attendance' => $canViewTimesheets,
+                    'roster' => $canViewRoster,
+                    'leave' => $canViewLeave,
+                    'announcements' => $this->permissions->can($user, 'announcements', 'view'),
+                ],
             ]
         );
     }

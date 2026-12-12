@@ -5,12 +5,14 @@
     <div class="quick-actions-grid">
         <?php
         $actions = [
-            ['/admin/pages/create', 'file-plus-2', 'New page'],
-            ['/admin/subscription-plans/create', 'badge-indian-rupee', 'New plan'],
-            ['/admin/services/create', 'briefcase-business', 'New service'],
-            ['/admin/customers/create', 'user-plus', 'New customer'],
+            ['/admin/operations/roster', 'calendar-days', 'Assign roster'],
+            ['/admin/operations/todos', 'list-checks', 'Add to-do'],
+            ['/admin/attendance/timesheets', 'clock-3', 'Timesheets'],
+            ['/admin/leave/approvals', 'calendar-check-2', 'Leave queue'],
+            ['/admin/announcements', 'megaphone', 'Announcements'],
+            ['/admin/customers/create', 'user-plus', 'New partner'],
             ['/admin/applications/create', 'clipboard-plus', 'New application'],
-            ['/admin/media', 'image-plus', 'Upload media'],
+            ['/admin/subscription-plans/create', 'badge-indian-rupee', 'New plan'],
         ];
         foreach ($actions as [$route, $icon, $label]):
         ?>

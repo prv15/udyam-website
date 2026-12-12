@@ -1,0 +1,119 @@
+/* Upgraded Executive Dashboard: 4 Aesthetic Gradient Cards + Latest HR/Operations Modules */
+.admin-shell .dash-grad-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.admin-shell .dash-grad-card{position:relative;display:flex;flex-direction:column;justify-content:space-between;gap:14px;min-height:192px;padding:20px 21px 18px;overflow:hidden;border-radius:20px;color:#fff;text-decoration:none;border:1px solid rgba(255,255,255,.16);transition:transform .24s cubic-bezier(.2,.8,.2,1),box-shadow .24s ease}
+.admin-shell .dash-grad-card:hover{transform:translateY(-4px)}
+.admin-shell .dash-grad-card.tone-indigo{background:linear-gradient(135deg,#251f63 0%,#4338ca 52%,#7c3aed 100%);box-shadow:0 16px 34px rgba(67,56,202,.22)}
+.admin-shell .dash-grad-card.tone-indigo:hover{box-shadow:0 22px 42px rgba(67,56,202,.32)}
+.admin-shell .dash-grad-card.tone-emerald{background:linear-gradient(135deg,#064e3b 0%,#059669 54%,#0d9488 100%);box-shadow:0 16px 34px rgba(5,150,105,.20)}
+.admin-shell .dash-grad-card.tone-emerald:hover{box-shadow:0 22px 42px rgba(5,150,105,.30)}
+.admin-shell .dash-grad-card.tone-ocean{background:linear-gradient(135deg,#0f172a 0%,#1d4ed8 55%,#0284c7 100%);box-shadow:0 16px 34px rgba(29,78,216,.20)}
+.admin-shell .dash-grad-card.tone-ocean:hover{box-shadow:0 22px 42px rgba(29,78,216,.30)}
+.admin-shell .dash-grad-card.tone-sunset{background:linear-gradient(135deg,#581c87 0%,#be185d 54%,#ea580c 100%);box-shadow:0 16px 34px rgba(190,24,93,.22)}
+.admin-shell .dash-grad-card.tone-sunset:hover{box-shadow:0 22px 42px rgba(190,24,93,.32)}
+
+.admin-shell .dash-grad-glow{position:absolute;right:-36px;top:-42px;width:150px;height:150px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.26) 0%,rgba(255,255,255,0) 70%);pointer-events:none;transition:transform .3s ease}
+.admin-shell .dash-grad-card:hover .dash-grad-glow{transform:scale(1.18)}
+.admin-shell .dash-grad-card>*{position:relative;z-index:1}
+.admin-shell .dash-grad-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.admin-shell .dash-grad-kicker{display:block;font-size:.55rem;font-weight:750;letter-spacing:.09em;text-transform:uppercase;color:rgba(255,255,255,.78)}
+.admin-shell .dash-grad-title{display:block;margin-top:3px;font-size:.78rem;font-weight:650;color:#fff}
+.admin-shell .dash-grad-icon{display:grid;place-items:center;width:40px;height:40px;flex:0 0 auto;border-radius:12px;background:rgba(255,255,255,.18);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.22)}
+.admin-shell .dash-grad-icon svg{width:19px;height:19px;color:#fff}
+.admin-shell .dash-grad-value{display:block;font-size:clamp(1.5rem,2.1vw,1.95rem);font-weight:750;letter-spacing:-.03em;line-height:1.1;color:#fff}
+.admin-shell .dash-grad-sub{margin:5px 0 0;font-size:.63rem;color:rgba(255,255,255,.84);line-height:1.4}
+.admin-shell .dash-grad-pills{display:flex;flex-wrap:wrap;gap:6px;padding-right:20px}
+.admin-shell .dash-grad-pills span{display:inline-flex;align-items:center;padding:4px 9px;border-radius:999px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.2);font-size:.56rem;font-weight:650;color:#fff;white-space:nowrap}
+.admin-shell .dash-grad-arrow{position:absolute;right:15px;bottom:15px;opacity:.7;transition:transform .2s ease,opacity .2s ease}
+.admin-shell .dash-grad-arrow svg{width:15px;height:15px;color:#fff}
+.admin-shell .dash-grad-card:hover .dash-grad-arrow{opacity:1;transform:translate(2px,-2px)}
+
+/* Module Pulse Strip */
+.admin-shell .dash-module-strip{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
+.admin-shell .dash-strip-item{display:flex;align-items:center;gap:11px;padding:13px 14px;border-radius:14px;border:1px solid #e2e7f0;background:#fff;text-decoration:none;color:#17264a;transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease}
+.admin-shell .dash-strip-item:hover{transform:translateY(-2px);border-color:#c7d2fe;box-shadow:0 10px 24px rgba(23,39,75,.07)}
+.admin-shell .dash-strip-item.is-alert{border-color:#fcd34d;background:linear-gradient(135deg,#fffbeb,#fff)}
+.admin-shell .dash-strip-icon{display:grid;place-items:center;width:36px;height:36px;flex:0 0 auto;border-radius:10px;background:#eef2ff;color:#4f46e5}
+.admin-shell .dash-strip-icon svg{width:17px;height:17px}
+.admin-shell .dash-strip-item.tone-cyan .dash-strip-icon{background:#ecfeff;color:#0891b2}
+.admin-shell .dash-strip-item.tone-violet .dash-strip-icon{background:#f3e8ff;color:#7c3aed}
+.admin-shell .dash-strip-item.tone-emerald .dash-strip-icon{background:#ecfdf5;color:#059669}
+.admin-shell .dash-strip-item.tone-amber .dash-strip-icon{background:#fef3c7;color:#d97706}
+.admin-shell .dash-strip-item.tone-rose .dash-strip-icon{background:#ffe4e6;color:#e11d48}
+.admin-shell .dash-strip-item.tone-slate .dash-strip-icon{background:#f1f5f9;color:#475569}
+.admin-shell .dash-strip-item>div{min-width:0}
+.admin-shell .dash-strip-item small{display:block;font-size:.58rem;font-weight:700;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.admin-shell .dash-strip-item strong{display:block;font-size:1.05rem;font-weight:750;color:#0f172a;line-height:1.2;margin:2px 0}
+.admin-shell .dash-strip-item span:last-child{display:block;font-size:.56rem;color:#7c879a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Team Operations & Latest Modules Hub */
+.admin-shell .dash-ops-hub{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.admin-shell .dash-ops-panel{display:flex;flex-direction:column;gap:12px}
+.admin-shell .dash-ops-panel .widget-header{margin-bottom:4px}
+.admin-shell .dash-leave-banner{display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:10px;background:#fff1f2;border:1px solid #fecdd3;color:#9f1239;font-size:.66rem}
+.admin-shell .dash-leave-banner svg{width:15px;height:15px;flex:0 0 auto}
+.admin-shell .dash-ops-list{display:grid;gap:8px}
+.admin-shell .dash-ops-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:11px;align-items:center;padding:10px 12px;border-radius:12px;border:1px solid #edf0f5;background:#fafbfe;color:#17264a;text-decoration:none;transition:border-color .16s ease,background .16s ease}
+.admin-shell .dash-ops-row:hover{border-color:#c7d2fe;background:#f5f3ff}
+.admin-shell .dash-ops-avatar{display:grid;place-items:center;width:32px;height:32px;border-radius:9px;background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff;font-size:.62rem;font-weight:750}
+.admin-shell .dash-ops-dot{width:9px;height:9px;border-radius:50%;background:#6366f1}
+.admin-shell .dash-ops-dot.is-rose{background:#e11d48;box-shadow:0 0 0 4px #ffe4e6}
+.admin-shell .dash-ops-dot.is-amber{background:#f59e0b;box-shadow:0 0 0 4px #fef3c7}
+.admin-shell .dash-ops-dot.is-indigo{background:#6366f1;box-shadow:0 0 0 4px #eef2ff}
+.admin-shell .dash-ops-body{min-width:0}
+.admin-shell .dash-ops-body strong{display:block;font-size:.71rem;font-weight:650;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.admin-shell .dash-ops-body small{display:block;margin-top:2px;font-size:.58rem;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.admin-shell .dash-empty-ops{min-height:155px;padding:18px;text-align:center}
+.admin-shell .dash-empty-ops strong{font-size:.74rem;color:#334155}
+.admin-shell .dash-empty-ops span{font-size:.62rem;color:#64748b;max-width:300px}
+
+/* Mini To-Do Strip inside Card */
+.admin-shell .dash-mini-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.admin-shell .dash-mini-kpis a{display:flex;justify-content:space-between;align-items:center;padding:8px 11px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;text-decoration:none;color:#334155;font-size:.62rem;font-weight:650}
+.admin-shell .dash-mini-kpis a:hover{border-color:#c7d2fe;background:#f5f3ff}
+.admin-shell .dash-mini-kpis a strong{font-size:.82rem;color:#0f172a}
+.admin-shell .dash-mini-kpis a.is-danger strong{color:#dc2626}
+.admin-shell .dash-mini-kpis a.is-good strong{color:#059669}
+
+/* Staff Activity Timeline */
+.admin-shell .dash-log-timeline{display:grid;gap:10px;max-height:310px;overflow-y:auto;padding-right:4px}
+.admin-shell .dash-log-item{position:relative;padding:9px 12px 9px 22px;border-radius:11px;background:#f8fafc;border:1px solid #edf0f5}
+.admin-shell .dash-log-line{position:absolute;left:9px;top:15px;width:7px;height:7px;border-radius:50%;background:#6366f1}
+.admin-shell .dash-log-top{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:4px}
+.admin-shell .dash-log-top strong{font-size:.68rem;color:#0f172a}
+.admin-shell .dash-log-top time{margin-left:auto;font-size:.55rem;color:#64748b}
+.admin-shell .dash-log-item p{margin:0;font-size:.61rem;color:#475569;line-height:1.45}
+
+/* Online Staff, Pending Leaves & MOU Watch */
+.admin-shell .dash-watch-block{padding-top:10px;border-top:1px solid #edf0f5}
+.admin-shell .dash-watch-block:first-of-type{padding-top:0;border-top:0}
+.admin-shell .dash-watch-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-size:.64rem;font-weight:700;color:#334155}
+.admin-shell .dash-watch-head>span{display:inline-flex;align-items:center;gap:6px}
+.admin-shell .dash-watch-head a{font-size:.6rem;font-weight:700;color:#4f46e5;text-decoration:none}
+.admin-shell .dash-watch-empty{margin:0;font-size:.61rem;color:#94a3b8;padding:4px 0}
+.admin-shell .dash-online-chips{display:flex;flex-wrap:wrap;gap:7px}
+.admin-shell .dash-online-chip{display:inline-flex;align-items:center;gap:7px;padding:6px 10px;border-radius:999px;background:#f0fdf4;border:1px solid #bbf7d0;color:#14532d;text-decoration:none;font-size:.6rem}
+.admin-shell .dash-online-chip small{color:#15803d;font-size:.55rem}
+.admin-shell .dash-compact-rows{display:grid;gap:6px}
+.admin-shell .dash-compact-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 10px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;text-decoration:none;color:#0f172a}
+.admin-shell .dash-compact-row:hover{border-color:#c7d2fe;background:#f5f3ff}
+.admin-shell .dash-compact-row strong{display:block;font-size:.65rem;font-weight:650}
+.admin-shell .dash-compact-row small{display:block;font-size:.56rem;color:#64748b}
+
+/* Customer badges in latest customers */
+.admin-shell .dash-cust-badges{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+
+@media(max-width:1320px){
+    .admin-shell .dash-grad-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .admin-shell .dash-module-strip{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:980px){
+    .admin-shell .dash-ops-hub{grid-template-columns:1fr}
+}
+@media(max-width:720px){
+    .admin-shell .dash-grad-grid{grid-template-columns:1fr}
+    .admin-shell .dash-module-strip{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .admin-shell .dash-mini-kpis{grid-template-columns:1fr}
+}
+@media(max-width:440px){
+    .admin-shell .dash-module-strip{grid-template-columns:1fr}
+}

@@ -233,7 +233,7 @@ final class DashboardService
 
         return $this->safeRows(
             "SELECT u.id, u.first_name, u.last_name, u.email, u.status, u.created_at,
-                    cp.company_name, cp.customer_record_id,
+                    cp.company_name, cp.customer_record_id, cp.mou_status,
                     (SELECT COUNT(*) FROM customer_subscriptions cs
                      WHERE cs.customer_id = u.id AND cs.status = 'active') active_subscriptions
              FROM users u
@@ -404,6 +404,232 @@ final class DashboardService
         } catch (PDOException) {
             return [];
         }
+    }
+
+    /**
+     * Aggregated operational metrics across the latest ERP/HR/CMS enhancements
+     * (MOU status & follow-ups, staff attendance & online roster, to-dos, activity logs,
+     * document folders, and live website announcements).
+     */
+    public function commandCenterOverview(array $viewer, bool $canViewTeamTodos, bool $canViewHrActivity, bool $canViewTimesheets, bool $canViewRoster, bool $canViewLeave): array
+    {
+        $viewerId = (int) ($viewer['id'] ?? 0);
+        $today = date('Y-m-d');
+        $monthStart = date('Y-m-01');
+        $monthEnd = date('Y-m-t');
+
+        // 1. MOU & Partner Compliance Snapshot
+        $mou = [
+            'signed' => 0,
+            'pending' => 0,
+            'not_signed' => 0,
+            'avg_rating' => null,
+            'rated_count' => 0,
+            'pending_followups' => [],
+        ];
+        if ($this->tableExists('customer_profiles')) {
+            foreach ($this->safeRows("SELECT COALESCE(NULLIF(mou_status,''), 'not_signed') AS st, COUNT(*) AS cnt FROM customer_profiles GROUP BY st") as $r) {
+                $k = (string) $r['st'];
+                if (array_key_exists($k, $mou)) {
+                    $mou[$k] = (int) $r['cnt'];
+                }
+            }
+            $ratingRow = $this->safeRow("SELECT ROUND(AVG(udyam_rating), 1) AS avg_r, COUNT(*) AS cnt FROM customer_profiles WHERE udyam_rating IS NOT NULL");
+            $mou['rated_count'] = (int) ($ratingRow['cnt'] ?? 0);
+            $mou['avg_rating'] = $mou['rated_count'] > 0 && $ratingRow['avg_r'] !== null ? (float) $ratingRow['avg_r'] : null;
+            $mou['pending_followups'] = $this->safeRows(
+                "SELECT cp.company_name, cp.customer_record_id, cp.mou_pending_with, cp.mou_pending_reason,
+                        cp.mou_next_followup_date, cp.mou_last_followup_date
+                 FROM customer_profiles cp
+                 INNER JOIN users u ON u.id = cp.user_id AND u.deleted_at IS NULL
+                 WHERE cp.mou_status = 'pending'
+                 ORDER BY CASE WHEN cp.mou_next_followup_date IS NULL THEN 1 ELSE 0 END,
+                          cp.mou_next_followup_date ASC, cp.customer_record_id DESC
+                 LIMIT 5"
+            );
+        }
+
+        // 2. Staff Workforce, Attendance & Leave Snapshot
+        $totalStaff = $this->safeCount("SELECT COUNT(*) FROM users WHERE user_type = 'staff' AND status = 'active' AND deleted_at IS NULL");
+        $onlineList = [];
+        $onlineCount = 0;
+        $todaySeconds = 0;
+        $monthSeconds = 0;
+        $onLeaveToday = [];
+        $pendingLeaves = [];
+        $pendingLeaveCount = 0;
+
+        if ($this->tableExists('staff_attendance_sessions')) {
+            $onlineList = $this->safeRows(
+                "SELECT s.staff_user_id, s.work_mode, s.punched_in_at, s.punch_in_note,
+                        COALESCE(NULLIF(u.display_name,''), CONCAT_WS(' ', u.first_name, u.last_name)) AS name,
+                        u.employee_code, u.designation
+                 FROM staff_attendance_sessions s
+                 INNER JOIN users u ON u.id = s.staff_user_id AND u.deleted_at IS NULL
+                 WHERE s.punched_out_at IS NULL" . ($canViewTimesheets ? '' : ' AND s.staff_user_id = ' . $viewerId) . "
+                 ORDER BY s.punched_in_at DESC
+                 LIMIT 8"
+            );
+            $onlineCount = $canViewTimesheets
+                ? $this->safeCount("SELECT COUNT(DISTINCT staff_user_id) FROM staff_attendance_sessions WHERE punched_out_at IS NULL")
+                : (count($onlineList) > 0 ? 1 : 0);
+
+            $todaySeconds = $this->safeCount(
+                "SELECT COALESCE(SUM(CASE WHEN punched_out_at IS NULL THEN GREATEST(TIMESTAMPDIFF(SECOND, punched_in_at, NOW()), 0) ELSE duration_seconds END), 0)
+                 FROM staff_attendance_sessions
+                 WHERE work_date = '{$today}'" . ($canViewTimesheets ? '' : ' AND staff_user_id = ' . $viewerId)
+            );
+            $monthSeconds = $this->safeCount(
+                "SELECT COALESCE(SUM(CASE WHEN punched_out_at IS NULL THEN GREATEST(TIMESTAMPDIFF(SECOND, punched_in_at, NOW()), 0) ELSE duration_seconds END), 0)
+                 FROM staff_attendance_sessions
+                 WHERE work_date BETWEEN '{$monthStart}' AND '{$monthEnd}'" . ($canViewTimesheets ? '' : ' AND staff_user_id = ' . $viewerId)
+            );
+        }
+
+        if ($this->tableExists('staff_leave_requests')) {
+            $onLeaveToday = $this->safeRows(
+                "SELECT l.staff_user_id, l.leave_type, l.day_part,
+                        COALESCE(NULLIF(u.display_name,''), CONCAT_WS(' ', u.first_name, u.last_name)) AS staff_name
+                 FROM staff_leave_requests l
+                 INNER JOIN users u ON u.id = l.staff_user_id AND u.deleted_at IS NULL
+                 WHERE l.status = 'approved' AND '{$today}' BETWEEN l.start_date AND l.end_date
+                 ORDER BY staff_name ASC
+                 LIMIT 8"
+            );
+            $pendingLeaveCount = $canViewLeave
+                ? $this->safeCount("SELECT COUNT(*) FROM staff_leave_requests WHERE status = 'pending'")
+                : $this->safeCount("SELECT COUNT(*) FROM staff_leave_requests WHERE status = 'pending' AND staff_user_id = {$viewerId}");
+            $pendingLeaves = $this->safeRows(
+                "SELECT l.id, l.staff_user_id, l.leave_type, l.start_date, l.end_date, l.total_days, l.reason, l.created_at,
+                        COALESCE(NULLIF(u.display_name,''), CONCAT_WS(' ', u.first_name, u.last_name)) AS staff_name,
+                        u.employee_code
+                 FROM staff_leave_requests l
+                 INNER JOIN users u ON u.id = l.staff_user_id AND u.deleted_at IS NULL
+                 WHERE l.status = 'pending'" . ($canViewLeave ? '' : ' AND l.staff_user_id = ' . $viewerId) . "
+                 ORDER BY l.start_date ASC, l.created_at DESC
+                 LIMIT 5"
+            );
+        }
+
+        // 3. Today's Roster & Month Schedule
+        $roster = [
+            'today_count' => 0,
+            'month_count' => 0,
+            'completed_today' => 0,
+            'today_entries' => [],
+        ];
+        if ($this->tableExists('staff_roster_entries')) {
+            $scopeSql = $canViewRoster ? '' : ' AND r.staff_user_id = ' . $viewerId;
+            $roster['today_count'] = $this->safeCount(
+                "SELECT COUNT(*) FROM staff_roster_entries r WHERE r.roster_date = '{$today}' AND r.deleted_at IS NULL AND r.status <> 'cancelled'{$scopeSql}"
+            );
+            $roster['completed_today'] = $this->safeCount(
+                "SELECT COUNT(*) FROM staff_roster_entries r WHERE r.roster_date = '{$today}' AND r.deleted_at IS NULL AND r.status = 'completed'{$scopeSql}"
+            );
+            $roster['month_count'] = $this->safeCount(
+                "SELECT COUNT(*) FROM staff_roster_entries r WHERE r.roster_date BETWEEN '{$monthStart}' AND '{$monthEnd}' AND r.deleted_at IS NULL AND r.status <> 'cancelled'{$scopeSql}"
+            );
+            $roster['today_entries'] = $this->safeRows(
+                "SELECT r.id, r.title, r.work_category, r.start_time, r.end_time, r.work_mode, r.priority, r.status,
+                        COALESCE(NULLIF(u.display_name,''), CONCAT_WS(' ', u.first_name, u.last_name)) AS staff_name,
+                        p.title AS partner_name
+                 FROM staff_roster_entries r
+                 INNER JOIN users u ON u.id = r.staff_user_id AND u.deleted_at IS NULL
+                 LEFT JOIN admin_records p ON p.id = r.customer_record_id AND p.deleted_at IS NULL
+                 WHERE r.roster_date = '{$today}' AND r.deleted_at IS NULL AND r.status <> 'cancelled'{$scopeSql}
+                 ORDER BY COALESCE(r.start_time, '23:59:59') ASC, r.id DESC
+                 LIMIT 6"
+            );
+        }
+
+        // 4. Daily To-Do Execution & Deadlines
+        $todos = [
+            'active' => 0,
+            'today' => 0,
+            'overdue' => 0,
+            'early' => 0,
+            'completed' => 0,
+            'items' => [],
+        ];
+        if ($this->tableExists('staff_todos')) {
+            $todoScope = $canViewTeamTodos ? '' : ' AND t.staff_user_id = ' . $viewerId;
+            $todos['active'] = $this->safeCount("SELECT COUNT(*) FROM staff_todos t WHERE t.deleted_at IS NULL AND t.status IN ('pending','in_progress','blocked'){$todoScope}");
+            $todos['today'] = $this->safeCount("SELECT COUNT(*) FROM staff_todos t WHERE t.deleted_at IS NULL AND t.status IN ('pending','in_progress','blocked') AND (t.work_date = '{$today}' OR t.due_date = '{$today}'){$todoScope}");
+            $todos['overdue'] = $this->safeCount("SELECT COUNT(*) FROM staff_todos t WHERE t.deleted_at IS NULL AND t.status IN ('pending','in_progress','blocked') AND t.due_date < '{$today}'{$todoScope}");
+            $todos['early'] = $this->safeCount("SELECT COUNT(*) FROM staff_todos t WHERE t.deleted_at IS NULL AND t.status = 'completed' AND t.closed_early = 1{$todoScope}");
+            $todos['completed'] = $this->safeCount("SELECT COUNT(*) FROM staff_todos t WHERE t.deleted_at IS NULL AND t.status = 'completed'{$todoScope}");
+            $todos['items'] = $this->safeRows(
+                "SELECT t.id, t.title, t.priority, t.status, t.work_date, t.due_date, t.deadline_extensions_count,
+                        COALESCE(NULLIF(u.display_name,''), CONCAT_WS(' ', u.first_name, u.last_name)) AS staff_name,
+                        (SELECT COUNT(*) FROM staff_todo_logs l WHERE l.todo_id = t.id) AS logs_count
+                 FROM staff_todos t
+                 INNER JOIN users u ON u.id = t.staff_user_id AND u.deleted_at IS NULL
+                 WHERE t.deleted_at IS NULL AND t.status IN ('pending','in_progress','blocked'){$todoScope}
+                 ORDER BY CASE WHEN t.due_date < '{$today}' THEN 0 ELSE 1 END,
+                          FIELD(t.priority, 'urgent', 'high', 'medium', 'low'),
+                          t.due_date ASC
+                 LIMIT 6"
+            );
+        }
+
+        // 5. Real-Time Staff Activity & Work Logs
+        $hrActivity = [];
+        if ($this->tableExists('user_activity_logs')) {
+            $actScope = $canViewHrActivity ? '' : ' AND a.staff_user_id = ' . $viewerId;
+            $hrActivity = $this->safeRows(
+                "SELECT a.id, a.staff_user_id, a.action, a.description, a.created_at,
+                        COALESCE(NULLIF(u.display_name,''), CONCAT_WS(' ', u.first_name, u.last_name)) AS staff_name,
+                        u.employee_code
+                 FROM user_activity_logs a
+                 INNER JOIN users u ON u.id = a.staff_user_id
+                 WHERE 1=1{$actScope}
+                 ORDER BY a.created_at DESC, a.id DESC
+                 LIMIT 8"
+            );
+        }
+
+        // 6. Website Announcements Ticker & Document Folders
+        $activeAnnouncements = 0;
+        $tickerEnabled = false;
+        try {
+            $ticker = new AnnouncementTickerService($this->db);
+            $payload = $ticker->publicTickerPayload();
+            $activeAnnouncements = count($payload['items'] ?? []);
+            $tickerEnabled = !empty($payload['settings']['is_enabled']);
+        } catch (\Throwable) {
+            $activeAnnouncements = $this->moduleCountByStatuses('announcements', ['published', 'active']);
+        }
+        $totalDocuments = $this->tableExists('customer_documents')
+            ? $this->safeCount("SELECT COUNT(*) FROM customer_documents WHERE deleted_at IS NULL")
+            : 0;
+        $documentFolders = $this->tableExists('customer_document_folders')
+            ? $this->safeCount("SELECT COUNT(*) FROM customer_document_folders WHERE is_archived = 0")
+            : 0;
+
+        return [
+            'mou' => $mou,
+            'staff' => [
+                'total' => $totalStaff,
+                'online_now' => $onlineCount,
+                'online_list' => $onlineList,
+                'today_seconds' => $todaySeconds,
+                'month_seconds' => $monthSeconds,
+                'on_leave_today' => $onLeaveToday,
+                'pending_leaves_count' => $pendingLeaveCount,
+                'pending_leaves' => $pendingLeaves,
+            ],
+            'roster' => $roster,
+            'todos' => $todos,
+            'hr_activity' => $hrActivity,
+            'announcements' => [
+                'active' => $activeAnnouncements,
+                'enabled' => $tickerEnabled,
+            ],
+            'documents' => [
+                'total' => $totalDocuments,
+                'folders' => $documentFolders,
+            ],
+        ];
     }
 
     private function tableExists(string $table): bool
