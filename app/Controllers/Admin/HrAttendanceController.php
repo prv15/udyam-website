@@ -194,4 +194,12 @@ final class HrAttendanceController extends AdminController
         }
         return $target;
     }
+
+    private function csrf(): void
+    {
+        if (!csrf_validate()) {
+            http_response_code(419);
+            exit('Your session expired.');
+        }
+    }
 }

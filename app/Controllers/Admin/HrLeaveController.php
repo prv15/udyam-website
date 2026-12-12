@@ -102,4 +102,12 @@ final class HrLeaveController extends AdminController
             $decision === 'approved' ? 'Leave / unavailability request approved.' : 'Leave / unavailability request rejected.'
         );
     }
+
+    private function csrf(): void
+    {
+        if (!csrf_validate()) {
+            http_response_code(419);
+            exit('Your session expired.');
+        }
+    }
 }
