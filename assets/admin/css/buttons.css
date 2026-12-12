@@ -79,6 +79,26 @@
     border-color:#98A2B3;
 }
 
+.btn.btn-primary{
+    background:linear-gradient(135deg,#6366F1,#4F46E5);
+    color:#fff;
+    border-color:transparent;
+}
+
+.btn.btn-primary:hover{
+    background:linear-gradient(135deg,#6366F1,#4F46E5);
+    border-color:transparent;
+    transform:translateY(-1px);
+    box-shadow:0 8px 20px rgba(79,70,229,.25);
+}
+
+.btn svg,
+.btn-primary svg{
+    width:15px;
+    height:15px;
+    flex:0 0 auto;
+}
+
 .btn-danger{
     border-color:#FECDCA;
     color:#B42318;

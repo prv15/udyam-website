@@ -14,7 +14,7 @@
 @import url("dashboard.css");
 @import url("cms.css");
 
-@import url("buttons.css");
+@import url("buttons.css?v=20261212b");
 @import url("forms.css");
 @import url("tables.css");
 @import url("datatable.css");
@@ -35,4 +35,4 @@
 @import url("subscription-admin.css?v=20261203c");
 @import url("reports.css?v=20261203c");
 @import url("documents-admin.css?v=20261203c");
-@import url("hr-operations.css?v=20261212");
+@import url("hr-operations.css?v=20261212b");
