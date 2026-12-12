@@ -45,6 +45,40 @@
 
     <div class="topbar-right">
 
+        <?php
+        $hrStatus = is_array($hrStatus ?? null) ? $hrStatus : ['is_exempt' => true, 'is_online' => true, 'session_elapsed_seconds' => 0, 'today_total_seconds' => 0, 'pending_leaves_count' => 0];
+        ?>
+        <?php if (empty($hrStatus['is_exempt'])): ?>
+            <?php if (!empty($hrStatus['is_online'])): ?>
+                <div class="hr-topbar-status is-online">
+                    <span class="hr-pulse-dot" aria-hidden="true"></span>
+                    <div class="hr-topbar-copy">
+                        <strong>ONLINE</strong>
+                        <time data-hr-live-clock data-base-seconds="<?= (int) ($hrStatus['today_total_seconds'] ?? 0) ?>">
+                            <?= htmlspecialchars(\App\Services\HrOperationsService::formatClock((int) ($hrStatus['today_total_seconds'] ?? 0))) ?>
+                        </time>
+                    </div>
+                    <button type="button" class="hr-topbar-btn is-out" data-hr-punchout-open>Punch Out</button>
+                </div>
+            <?php else: ?>
+                <div class="hr-topbar-status is-offline">
+                    <span class="hr-offline-dot" aria-hidden="true"></span>
+                    <div class="hr-topbar-copy">
+                        <strong>OFFLINE MODE</strong>
+                        <small>Punch In required</small>
+                    </div>
+                    <a class="hr-topbar-btn is-in" href="<?= htmlspecialchars(url('/admin/attendance/my')) ?>">Punch In</a>
+                </div>
+            <?php endif; ?>
+        <?php elseif (!empty($hrStatus['is_admin'])): ?>
+            <?php if ((int) ($hrStatus['pending_leaves_count'] ?? 0) > 0): ?>
+                <a class="hr-admin-leave-pill" href="<?= htmlspecialchars(url('/admin/leave/approvals?status=pending')) ?>" title="Pending staff leave requests">
+                    <i data-lucide="calendar-clock"></i>
+                    <span><?= (int) $hrStatus['pending_leaves_count'] ?> Leave Pending</span>
+                </a>
+            <?php endif; ?>
+        <?php endif; ?>
+
         <div class="create-menu">
             <button class="quick-btn create-menu-trigger" type="button" aria-expanded="false" aria-controls="adminCreateMenu">
                 <i data-lucide="plus"></i>

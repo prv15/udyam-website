@@ -57,8 +57,19 @@ $menu = $adminMenu ?? require CONFIG_PATH . '/admin-menu.php';
                 <?php if (($item['enabled'] ?? true) === false): continue; endif; ?>
 
                 <?php if (!empty($item['children'])): ?>
-                <details class="sidebar-menu-group"<?= isActive($item['route']) ? ' open' : '' ?>>
-                    <summary class="menu-item <?= isActive($item['route']) ?>">
+                <?php
+                $groupActive = isActive($item['route']) !== '';
+                if (!$groupActive) {
+                    foreach ($item['children'] as $childCheck) {
+                        if (isActive($childCheck['route']) !== '') {
+                            $groupActive = true;
+                            break;
+                        }
+                    }
+                }
+                ?>
+                <details class="sidebar-menu-group"<?= $groupActive ? ' open' : '' ?>>
+                    <summary class="menu-item <?= $groupActive ? 'active' : '' ?>">
 
                     <i data-lucide="<?= htmlspecialchars($item['icon']) ?>"></i>
 

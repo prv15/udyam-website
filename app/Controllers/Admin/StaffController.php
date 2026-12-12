@@ -63,7 +63,15 @@ final class StaffController extends AdminController
     public function show(int $id): void
     {
         $record = $this->staff->profile($id); if ($record === null) { $this->abort404(); }
-        $this->render('staff/show', ['title' => $record['display_name'] . ' · Staff Profile', 'record' => $record, 'activities' => $this->staff->activities($id), 'analytics' => $record['card_id'] ? $this->cards->analytics((int) $record['card_id']) : [], 'cardUrl' => $record['public_slug'] ? $this->cardService->publicUrl($record) : '', 'assignedRoles' => $this->roles->forUser($id)]);
+        $this->render('staff/show', [
+            'title' => $record['display_name'] . ' · Staff Profile',
+            'record' => $record,
+            'activities' => $this->staff->activities($id),
+            'analytics' => $record['card_id'] ? $this->cards->analytics((int) $record['card_id']) : [],
+            'cardUrl' => $record['public_slug'] ? $this->cardService->publicUrl($record) : '',
+            'assignedRoles' => $this->roles->forUser($id),
+            'hrSnapshot' => $this->hr->staffProfileSnapshot($id),
+        ]);
     }
 
     public function edit(int $id): void
@@ -121,6 +129,7 @@ final class StaffController extends AdminController
         $data['reporting_manager_id'] = $this->request->integer('reporting_manager_id') ?: null;
         $data['profile_photo_media_id'] = $this->request->integer('profile_photo_media_id') ?: null;
         $data['employment_status'] = $this->request->string('status');
+        $data['hr_exempt'] = $this->request->boolean('hr_exempt') ? 1 : 0;
         if ($data['display_name'] === '') { $data['display_name'] = trim($data['first_name'] . ' ' . $data['last_name']); }
         $errors = [];
         foreach (['employee_code','first_name','last_name','display_name','designation','department','email','mobile','date_of_joining','employment_type','employment_status'] as $field) { if ($data[$field] === '') { $errors[$field === 'employment_status' ? 'status' : $field][] = ucfirst(str_replace('_', ' ', $field)) . ' is required.'; } }

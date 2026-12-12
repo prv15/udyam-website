@@ -34,6 +34,7 @@ $router->post('/admin/system/migrations/staff-management', [\App\Controllers\Adm
 $router->post('/admin/system/migrations/offers', [\App\Controllers\Admin\SystemMigrationController::class, 'applyOffers']);
 $router->post('/admin/system/migrations/reporting', [\App\Controllers\Admin\SystemMigrationController::class, 'applyReporting']);
 $router->post('/admin/system/migrations/partner-enhancements', [\App\Controllers\Admin\SystemMigrationController::class, 'applyPartnerEnhancements']);
+$router->post('/admin/system/migrations/staff-hr', [\App\Controllers\Admin\SystemMigrationController::class, 'applyStaffHr']);
 $router->get('/admin/reports', [\App\Controllers\Admin\ReportsController::class, 'index']);
 $router->get('/admin/reports/{key}/export/{format}', [\App\Controllers\Admin\ReportsController::class, 'export']);
 $router->get('/admin/reports/{key}', [\App\Controllers\Admin\ReportsController::class, 'show']);
@@ -163,6 +164,39 @@ $router->get('/admin/staff/{id}', [\App\Controllers\Admin\StaffController::class
 $router->get('/admin/staff/{id}/edit', [\App\Controllers\Admin\StaffController::class, 'edit']);
 $router->post('/admin/staff/{id}/update', [\App\Controllers\Admin\StaffController::class, 'update']);
 $router->post('/admin/staff/{id}/status', [\App\Controllers\Admin\StaffController::class, 'status']);
+
+// Staff Operations: Roster Calendar, To-Do & Daily Work Tracker, Team Activity Logs
+$router->get('/admin/operations', [\App\Controllers\Admin\HrOperationsController::class, 'roster']);
+$router->get('/admin/operations/roster', [\App\Controllers\Admin\HrOperationsController::class, 'roster']);
+$router->post('/admin/operations/roster/store', [\App\Controllers\Admin\HrOperationsController::class, 'storeRoster']);
+$router->post('/admin/operations/roster/{id}/update', [\App\Controllers\Admin\HrOperationsController::class, 'updateRoster']);
+$router->post('/admin/operations/roster/{id}/status', [\App\Controllers\Admin\HrOperationsController::class, 'updateRosterStatus']);
+$router->post('/admin/operations/roster/{id}/delete', [\App\Controllers\Admin\HrOperationsController::class, 'deleteRoster']);
+$router->get('/admin/operations/todos', [\App\Controllers\Admin\HrOperationsController::class, 'todos']);
+$router->post('/admin/operations/todos/store', [\App\Controllers\Admin\HrOperationsController::class, 'storeTodo']);
+$router->post('/admin/operations/todos/{id}/log', [\App\Controllers\Admin\HrOperationsController::class, 'logTodo']);
+$router->post('/admin/operations/todos/{id}/status', [\App\Controllers\Admin\HrOperationsController::class, 'updateTodoStatus']);
+$router->post('/admin/operations/todos/{id}/extend', [\App\Controllers\Admin\HrOperationsController::class, 'extendTodoDeadline']);
+$router->post('/admin/operations/todos/{id}/delete', [\App\Controllers\Admin\HrOperationsController::class, 'deleteTodo']);
+$router->get('/admin/operations/activity', [\App\Controllers\Admin\HrOperationsController::class, 'activity']);
+
+// Time & Attendance: Mandatory Punch-In/Out, Continuous Timer & Payroll Reconciliation
+$router->get('/admin/attendance', [\App\Controllers\Admin\HrAttendanceController::class, 'my']);
+$router->get('/admin/attendance/my', [\App\Controllers\Admin\HrAttendanceController::class, 'my']);
+$router->post('/admin/attendance/punch-in', [\App\Controllers\Admin\HrAttendanceController::class, 'punchIn']);
+$router->post('/admin/attendance/punch-out', [\App\Controllers\Admin\HrAttendanceController::class, 'punchOut']);
+$router->get('/admin/attendance/timesheets', [\App\Controllers\Admin\HrAttendanceController::class, 'timesheets']);
+$router->get('/admin/attendance/timesheets/export', [\App\Controllers\Admin\HrAttendanceController::class, 'exportTimesheets']);
+$router->post('/admin/attendance/sessions/adjust', [\App\Controllers\Admin\HrAttendanceController::class, 'adjustSession']);
+$router->post('/admin/attendance/reconcile', [\App\Controllers\Admin\HrAttendanceController::class, 'reconcile']);
+
+// Leave & Unavailability Management
+$router->get('/admin/leave', [\App\Controllers\Admin\HrLeaveController::class, 'my']);
+$router->get('/admin/leave/my', [\App\Controllers\Admin\HrLeaveController::class, 'my']);
+$router->post('/admin/leave/store', [\App\Controllers\Admin\HrLeaveController::class, 'store']);
+$router->post('/admin/leave/{id}/cancel', [\App\Controllers\Admin\HrLeaveController::class, 'cancel']);
+$router->get('/admin/leave/approvals', [\App\Controllers\Admin\HrLeaveController::class, 'approvals']);
+$router->post('/admin/leave/{id}/review', [\App\Controllers\Admin\HrLeaveController::class, 'review']);
 
 $router->get('/admin/digital-business-cards', [\App\Controllers\Admin\DigitalBusinessCardsController::class, 'index']);
 $router->get('/admin/digital-business-cards/{id}/edit', [\App\Controllers\Admin\DigitalBusinessCardsController::class, 'edit']);

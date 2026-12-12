@@ -27,11 +27,14 @@ return [
   'billing'=>['label'=>'Billing & Payments','route'=>'/admin/customers?view=billing','legacy'=>'partners','actions'=>['view'=>'View','create'=>'Create','edit'=>'Edit','approve'=>'Record Payment','export'=>'Export']],
   'offers'=>['label'=>'Offers','route'=>'/admin/offers','legacy'=>'partners','actions'=>['view'=>'View','create'=>'Create','edit'=>'Edit','delete'=>'Archive','export'=>'Export']],
  ]],
- 'UDYAM VENTURES'=>['label'=>'Udyam Ventures','modules'=>[
-  'staff'=>['label'=>'Staff Management','route'=>'/admin/staff','actions'=>['view'=>'View','create'=>'Create','edit'=>'Edit','delete'=>'Delete','export'=>'Export']],
+ 'UDYAM VENTURES'=>['label'=>'Udyam Ventures · HR & Operations','modules'=>[
+  'staff'=>['label'=>'People & Staff Directory','route'=>'/admin/staff','actions'=>['view'=>'View','create'=>'Create','edit'=>'Edit','delete'=>'Delete','export'=>'Export']],
   'cards'=>['label'=>'Digital Business Cards','route'=>'/admin/digital-business-cards','actions'=>['view'=>'View','edit'=>'Edit','manage'=>'Manage']],
-  'projects'=>['label'=>'Project Management','route'=>'/admin/projects','actions'=>['view'=>'View','create'=>'Create','edit'=>'Edit','delete'=>'Delete','export'=>'Export']],
-  'tasks'=>['label'=>'Task Management','route'=>'/admin/tasks','actions'=>['view'=>'View','create'=>'Create','edit'=>'Edit','delete'=>'Delete','approve'=>'Approve','export'=>'Export']],
+  'roster'=>['label'=>'Work Roster & Scheduler','route'=>'/admin/operations/roster','actions'=>['view'=>'View Calendar','create'=>'Assign Work','edit'=>'Edit Roster','delete'=>'Remove Roster','manage'=>'Manage Team Roster']],
+  'todos'=>['label'=>'To-Do & Daily Work Tracker','route'=>'/admin/operations/todos','actions'=>['view'=>'View Own To-Dos','view_team'=>'View All Team To-Dos','create'=>'Create / Assign Tasks','edit'=>'Update & Log Tasks','delete'=>'Delete Tasks']],
+  'hr_activity'=>['label'=>'Team Activity & Task Logs','route'=>'/admin/operations/activity','actions'=>['view'=>'View Team Logs']],
+  'attendance'=>['label'=>'Timesheets & Payroll Reconciliation','route'=>'/admin/attendance/timesheets','actions'=>['view'=>'View Team Timesheets','edit'=>'Adjust Punches','approve'=>'Reconcile & Lock Payroll','export'=>'Export Payroll CSV','manage'=>'Manage All Attendance']],
+  'leave'=>['label'=>'Leave Approvals & Team Calendar','route'=>'/admin/leave/approvals','actions'=>['view'=>'View Team Leaves','approve'=>'Approve / Reject Leaves','manage'=>'Manage Leave Policies']],
  ]],
  'REPORTS'=>['label'=>'Reports','modules'=>[
   'reports_partners'=>['label'=>'Partners Report','route'=>'/admin/reports/partners','actions'=>['view'=>'Run','export'=>'Export']],

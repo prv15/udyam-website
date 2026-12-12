@@ -18,6 +18,7 @@ final class SystemMigrationController extends AdminController
     private const OFFERS_MIGRATION = BASE_PATH . '/database/migrations/20260813_partner_offers.sql';
     private const REPORTING_MIGRATION = BASE_PATH . '/database/migrations/20260902_admin_reporting_documents.sql';
     private const PARTNER_ENHANCEMENTS_MIGRATION = BASE_PATH . '/database/migrations/20261203_partner_management_enhancements.sql';
+    private const STAFF_HR_MIGRATION = BASE_PATH . '/database/migrations/20261212_staff_operations_hr.sql';
 
     public function index(): void
     {
@@ -42,7 +43,28 @@ final class SystemMigrationController extends AdminController
                 && $this->tableExists('partner_mou_logs')
                 && $this->tableExists('partner_reviews')
                 && $this->tableExists('customer_document_folders'),
+            'staffHrInstalled' => $this->tableExists('staff_attendance_sessions')
+                && $this->tableExists('staff_attendance_reconciliations')
+                && $this->tableExists('staff_roster_entries')
+                && $this->tableExists('staff_todos')
+                && $this->tableExists('staff_todo_logs')
+                && $this->tableExists('staff_leave_requests')
+                && $this->columnExists('users', 'hr_exempt'),
         ]);
+    }
+    public function applyStaffHr(): never
+    {
+        if (!csrf_validate() || trim((string) ($_POST['confirmation'] ?? '')) !== 'RUN HR MIGRATION') {
+            $this->redirectError('/admin/system/migrations', 'Type RUN HR MIGRATION to confirm.');
+        }
+
+        try {
+            $this->hr->ensureSchema();
+            $this->redirectSuccess('/admin/system/migrations', 'Staff Operations, Attendance, Roster, To-Do & Leave schema installed successfully.');
+        } catch (\Throwable $exception) {
+            error_log('Staff HR migration failed: ' . $exception->getMessage());
+            $this->redirectError('/admin/system/migrations', 'Staff HR migration failed. Check the server error log.');
+        }
     }
     public function applyPartnerEnhancements(): never
     {

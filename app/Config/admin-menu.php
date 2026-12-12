@@ -129,23 +129,41 @@ return [
 
     'UDYAM VENTURES' => [
         [
-            'title' => 'Staff Management',
+            'title' => 'People & Staff',
             'icon' => 'contact-round',
             'route' => '/admin/staff',
-        ],
-        [
-            'title' => 'Digital Business Cards',
-            'icon' => 'scan-qr-code',
-            'route' => '/admin/digital-business-cards',
-        ],
-        [
-            'title' => 'Projects',
-            'icon' => 'folder-kanban',
-            'route' => '/admin/projects',
-            'enabled' => false,
             'children' => [
-                ['title' => 'Project Management', 'route' => '/admin/projects'],
-                ['title' => 'Task Management', 'route' => '/admin/tasks'],
+                ['title' => 'Staff Directory', 'route' => '/admin/staff'],
+                ['title' => 'Add New Staff', 'route' => '/admin/staff/create'],
+                ['title' => 'Digital Business Cards', 'route' => '/admin/digital-business-cards'],
+            ],
+        ],
+        [
+            'title' => 'Operations & Work',
+            'icon' => 'folder-kanban',
+            'route' => '/admin/operations',
+            'children' => [
+                ['title' => 'Work Roster Calendar', 'route' => '/admin/operations/roster'],
+                ['title' => 'My To-Do & Daily Work', 'route' => '/admin/operations/todos'],
+                ['title' => 'Team Activity & Logs', 'route' => '/admin/operations/activity'],
+            ],
+        ],
+        [
+            'title' => 'Time & Attendance',
+            'icon' => 'clock-3',
+            'route' => '/admin/attendance',
+            'children' => [
+                ['title' => 'Punch In / Out & My Log', 'route' => '/admin/attendance/my'],
+                ['title' => 'Timesheets & Payroll', 'route' => '/admin/attendance/timesheets'],
+            ],
+        ],
+        [
+            'title' => 'Leave Management',
+            'icon' => 'calendar-off',
+            'route' => '/admin/leave',
+            'children' => [
+                ['title' => 'My Leave & Availability', 'route' => '/admin/leave/my'],
+                ['title' => 'Leave Approvals & Calendar', 'route' => '/admin/leave/approvals'],
             ],
         ],
     ],

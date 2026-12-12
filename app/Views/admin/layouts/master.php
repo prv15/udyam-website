@@ -44,6 +44,82 @@ content="width=device-width, initial-scale=1.0">
     <div class="alert alert-danger" role="alert"><?= htmlspecialchars((string) $message) ?></div>
 <?php endif; ?>
 
+<?php if (!empty($hrOfflineLocked)): ?>
+<div class="hr-offline-gate" role="dialog" aria-modal="true" aria-labelledby="hrOfflineGateTitle">
+    <div class="hr-offline-gate-card">
+        <div class="hr-offline-gate-badge"><span></span> Offline Mode</div>
+        <h2 id="hrOfflineGateTitle">Punch In to Start Your Workday</h2>
+        <p>Hi <strong><?= htmlspecialchars((string) ($user['first_name'] ?? 'Team Member')) ?></strong>, your account is currently in <strong>Offline Mode</strong>. Please punch in to begin tracking your attendance and unlock the workspace.</p>
+        <div class="hr-offline-gate-meta">
+            <div><small>Date</small><strong><?= htmlspecialchars(date('l, d M Y')) ?></strong></div>
+            <div><small>Server Time (IST)</small><strong><?= htmlspecialchars(date('h:i A')) ?></strong></div>
+            <div><small>Today's Tasks</small><strong><?= (int) ($hrStatus['today_todos_count'] ?? 0) ?> Pending</strong></div>
+        </div>
+        <?php if (!empty($hrStatus['today_roster'])): ?>
+            <div class="hr-offline-roster-preview">
+                <small>Today's Assigned Roster</small>
+                <ul>
+                    <?php foreach ($hrStatus['today_roster'] as $rItem): ?>
+                        <li><strong><?= htmlspecialchars((string) $rItem['title']) ?></strong><span><?= htmlspecialchars(trim(((string) ($rItem['start_time'] ?? '')) !== '' ? date('g:i A', strtotime((string) $rItem['start_time'])) : 'Scheduled')) ?></span></li>
+                    <?php endforeach; ?>
+                </ul>
+            </div>
+        <?php endif; ?>
+        <form method="post" action="<?= htmlspecialchars(url('/admin/attendance/punch-in')) ?>" class="hr-offline-punch-form">
+            <?= csrf_field() ?>
+            <input type="hidden" name="redirect_to" value="<?= htmlspecialchars((string) ($_SERVER['REQUEST_URI'] ?? '/admin/attendance/my'), ENT_QUOTES, 'UTF-8') ?>">
+            <div class="hr-gate-fields">
+                <label>
+                    <span>Work Mode</span>
+                    <select name="work_mode" class="form-control">
+                        <option value="office">Office</option>
+                        <option value="remote">Remote / WFH</option>
+                        <option value="field">Field Visit</option>
+                    </select>
+                </label>
+                <label>
+                    <span>Start-of-Day Note (Optional)</span>
+                    <input type="text" name="note" class="form-control" maxlength="250" placeholder="e.g. Working on partner onboarding / proposals">
+                </label>
+            </div>
+            <div class="hr-gate-actions">
+                <button type="submit" class="btn btn-primary hr-gate-punch-btn"><i data-lucide="play"></i> Punch In &amp; Go Online</button>
+            </div>
+        </form>
+        <form method="post" action="<?= htmlspecialchars(url('/admin/logout')) ?>" class="hr-gate-logout">
+            <?= csrf_field() ?>
+            <button type="submit">Log out instead</button>
+        </form>
+    </div>
+</div>
+<?php endif; ?>
+
+<?php if (!empty($hrStatus['active_session']) && empty($hrStatus['is_exempt'])): ?>
+<div class="hr-modal-backdrop" id="hrPunchOutModal" hidden>
+    <div class="hr-modal-card" role="dialog" aria-modal="true" aria-labelledby="hrPunchOutTitle">
+        <div class="hr-modal-head">
+            <div>
+                <span class="staff-eyebrow">End Shift</span>
+                <h3 id="hrPunchOutTitle">Punch Out &amp; Save Work Hours</h3>
+            </div>
+            <button type="button" class="hr-modal-close" data-hr-punchout-close aria-label="Close"><i data-lucide="x"></i></button>
+        </div>
+        <p class="hr-modal-sub">Today's accumulated worked time so far: <strong data-hr-live-clock data-base-seconds="<?= (int) ($hrStatus['today_total_seconds'] ?? 0) ?>"><?= htmlspecialchars(\App\Services\HrOperationsService::formatClock((int) ($hrStatus['today_total_seconds'] ?? 0))) ?></strong></p>
+        <form method="post" action="<?= htmlspecialchars(url('/admin/attendance/punch-out')) ?>" class="admin-form">
+            <?= csrf_field() ?>
+            <input type="hidden" name="redirect_to" value="<?= htmlspecialchars((string) ($_SERVER['REQUEST_URI'] ?? '/admin/attendance/my'), ENT_QUOTES, 'UTF-8') ?>">
+            <label>End-of-Day Handover / Summary Note (Optional)
+                <textarea name="note" rows="3" maxlength="500" placeholder="Key deliverables completed today, blockers, or tomorrow's plan..."></textarea>
+            </label>
+            <div class="hr-modal-actions">
+                <button type="button" class="btn" data-hr-punchout-close>Keep Working</button>
+                <button type="submit" class="btn btn-primary"><i data-lucide="square"></i> Confirm Punch Out</button>
+            </div>
+        </form>
+    </div>
+</div>
+<?php endif; ?>
+
 <?php require $content; ?>
 
 </main>

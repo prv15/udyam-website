@@ -9,6 +9,7 @@ use App\Core\Session;
 use App\Middleware\AuthMiddleware;
 use App\Models\AdminRecord;
 use App\Config\Database;
+use App\Services\HrOperationsService;
 use App\Services\NotificationService;
 use App\Models\Role;
 use App\Services\PermissionService;
@@ -17,6 +18,7 @@ abstract class AdminController extends Controller
 {
     protected array $shared = [];
     protected PermissionService $permissions;
+    protected HrOperationsService $hr;
 
     public function __construct()
     {
@@ -29,6 +31,21 @@ abstract class AdminController extends Controller
         $currentUser = Session::get('user');
         $menu = require CONFIG_PATH . '/admin-menu.php';
 
+        $db = Database::connection();
+        $this->hr = new HrOperationsService($db, new \App\Services\AuditService($db), new NotificationService($db));
+        $hrStatus = $this->hr->topbarStatus($currentUser);
+
+        $requestPath = strtolower(rtrim((string) (parse_url($_SERVER['REQUEST_URI'] ?? '/admin', PHP_URL_PATH) ?: '/admin'), '/') ?: '/');
+        $method = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+        $isOfflineStaff = !$hrStatus['is_exempt'] && !$hrStatus['is_online'];
+        $allowedOfflinePaths = ['/admin/logout', '/admin/attendance/punch-in', '/admin/attendance/my', '/admin/attendance', '/admin/user-impersonation/stop'];
+
+        if ($isOfflineStaff && $method === 'POST' && !in_array($requestPath, $allowedOfflinePaths, true)) {
+            $this->redirectError('/admin/attendance/my', 'You are currently in Offline Mode. Please Punch In first to begin your workday.');
+        }
+
+        $isAttendanceScreen = in_array($requestPath, ['/admin/attendance/my', '/admin/attendance'], true);
+
         $this->shared = [
 
             'title' => 'Udyam CMS',
@@ -39,7 +56,9 @@ abstract class AdminController extends Controller
             'permissionService' => $permissionService,
 
             'unreadContactCount' => (new AdminRecord())->countByStatuses('contact-messages', ['new', 'active']),
-            'adminNotificationCount' => (new NotificationService(Database::connection()))->adminUnreadCount(),
+            'adminNotificationCount' => (new NotificationService($db))->adminUnreadCount(),
+            'hrStatus' => $hrStatus,
+            'hrOfflineLocked' => $isOfflineStaff && !$isAttendanceScreen,
 
         ];
     }

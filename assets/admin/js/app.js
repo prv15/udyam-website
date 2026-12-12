@@ -41,6 +41,7 @@ document.addEventListener("DOMContentLoaded", () => {
     initialiseCreateMenu();
     initialiseGlobalSearch();
     initialiseAdminNotifications();
+    initialiseHrClockAndModals();
 
     if (typeof Chart !== "undefined" && document.querySelector(".advanced-dashboard")) {
         const script = document.createElement("script");
@@ -268,4 +269,47 @@ function initialiseGlobalSearch() {
             input.select();
         }
     });
+}
+
+function initialiseHrClockAndModals() {
+    const clocks = [...document.querySelectorAll("[data-hr-live-clock]")];
+    if (clocks.length) {
+        const startedAt = Date.now();
+        const pad = (n) => String(n).padStart(2, "0");
+        const renderClocks = () => {
+            const delta = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+            clocks.forEach((node) => {
+                const base = Number(node.getAttribute("data-base-seconds") || 0);
+                const total = base + delta;
+                const h = Math.floor(total / 3600);
+                const m = Math.floor((total % 3600) / 60);
+                const s = total % 60;
+                node.textContent = `${pad(h)}:${pad(m)}:${pad(s)}`;
+            });
+        };
+        renderClocks();
+        window.setInterval(renderClocks, 1000);
+    }
+
+    const modal = document.getElementById("hrPunchOutModal");
+    if (modal) {
+        const setOpen = (open) => {
+            modal.hidden = !open;
+            if (open) {
+                modal.querySelector("textarea")?.focus();
+            }
+        };
+        document.querySelectorAll("[data-hr-punchout-open]").forEach((btn) => {
+            btn.addEventListener("click", () => setOpen(true));
+        });
+        modal.querySelectorAll("[data-hr-punchout-close]").forEach((btn) => {
+            btn.addEventListener("click", () => setOpen(false));
+        });
+        modal.addEventListener("click", (event) => {
+            if (event.target === modal) setOpen(false);
+        });
+        document.addEventListener("keydown", (event) => {
+            if (event.key === "Escape" && !modal.hidden) setOpen(false);
+        });
+    }
 }
