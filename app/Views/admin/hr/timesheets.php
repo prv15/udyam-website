@@ -92,6 +92,7 @@ $onlineNowCount = count(array_filter($rows, static fn (array $r): bool => !empty
                         <th>Days Worked</th>
                         <th>Roster / Leave</th>
                         <th>Worked Hours</th>
+                        <th>Offline / Idle</th>
                         <th>Net Payroll</th>
                         <th>Status</th>
                         <th>Actions</th>
@@ -128,6 +129,11 @@ $onlineNowCount = count(array_filter($rows, static fn (array $r): bool => !empty
                             </td>
                             <td><strong><?= htmlspecialchars(\App\Services\HrOperationsService::formatDuration((int) $row['worked_seconds'])) ?></strong></td>
                             <td>
+                                <?php $offCount = count($row['offline_logs'] ?? []); ?>
+                                <strong class="<?= $offCount > 0 ? 'text-amber' : '' ?>"><?= $offCount ?> interval<?= $offCount === 1 ? '' : 's' ?></strong>
+                                <small class="table-subtext"><?= htmlspecialchars(\App\Services\HrOperationsService::formatDuration((int) ($row['offline_seconds'] ?? 0))) ?> idle</small>
+                            </td>
+                            <td>
                                 <strong><?= htmlspecialchars(\App\Services\HrOperationsService::formatDuration((int) $row['net_seconds'])) ?></strong>
                                 <small class="table-subtext"><?= number_format((float) $row['payable_days'], 1) ?> payable days<?= $adjMin !== 0 ? ' (' . ($adjMin > 0 ? '+' : '') . $adjMin . 'm adj)' : '' ?></small>
                             </td>
@@ -160,7 +166,7 @@ $onlineNowCount = count(array_filter($rows, static fn (array $r): bool => !empty
                             </td>
                         </tr>
                         <tr id="sessions-<?= (int) $st['id'] ?>" class="hr-expand-row" hidden>
-                            <td colspan="7">
+                            <td colspan="8">
                                 <?php if ($row['sessions'] === []): ?>
                                     <p class="staff-muted">No punch sessions recorded in <?= htmlspecialchars($month) ?>.</p>
                                 <?php else: ?>
@@ -170,6 +176,12 @@ $onlineNowCount = count(array_filter($rows, static fn (array $r): bool => !empty
                                                 <div>
                                                     <strong><?= htmlspecialchars(date('d M (D)', strtotime((string) $sess['work_date']))) ?></strong>
                                                     <span><?= htmlspecialchars(date('h:i A', strtotime((string) $sess['punched_in_at']))) ?> → <?= $sess['punched_out_at'] ? htmlspecialchars(date('h:i A', strtotime((string) $sess['punched_out_at']))) : 'Still Online' ?></span>
+                                                    <?php if (!empty($sess['close_reason']) && $sess['close_reason'] !== 'manual'): ?>
+                                                        <small class="hr-badge tone-<?= $sess['close_reason'] === 'idle_timeout' ? 'rose' : 'amber' ?>" style="margin-top:4px"><?= htmlspecialchars(ucwords(str_replace('_', ' ', (string) $sess['close_reason']))) ?></small>
+                                                    <?php endif; ?>
+                                                    <?php if (!empty($sess['is_overtime'])): ?>
+                                                        <small class="hr-badge tone-purple" style="margin-top:4px">Overtime till <?= htmlspecialchars(date('h:i A', strtotime((string) $sess['overtime_until']))) ?></small>
+                                                    <?php endif; ?>
                                                 </div>
                                                 <div>
                                                     <b><?= htmlspecialchars(\App\Services\HrOperationsService::formatDuration((int) $sess['effective_seconds'])) ?></b>
@@ -189,6 +201,22 @@ $onlineNowCount = count(array_filter($rows, static fn (array $r): bool => !empty
                                                 </div>
                                             </div>
                                         <?php endforeach; ?>
+                                    </div>
+                                <?php endif; ?>
+                                <?php if (!empty($row['offline_logs'])): ?>
+                                    <div style="margin-top:12px">
+                                        <strong style="display:block;font-size:11.5px;color:#b45309;margin-bottom:6px">Offline / Inactivity Intervals (<?= count($row['offline_logs']) ?>)</strong>
+                                        <div class="hr-mini-session-grid">
+                                            <?php foreach ($row['offline_logs'] as $off): ?>
+                                                <div class="hr-mini-session" style="border-color:#fed7aa;background:#fffaf0">
+                                                    <div>
+                                                        <strong><?= htmlspecialchars(date('d M (D)', strtotime((string) $off['work_date']))) ?></strong>
+                                                        <span>Offline <?= htmlspecialchars(date('h:i:s A', strtotime((string) $off['offline_started_at']))) ?> → <?= $off['offline_ended_at'] ? htmlspecialchars(date('h:i:s A', strtotime((string) $off['offline_ended_at']))) : 'Still Offline' ?></span>
+                                                    </div>
+                                                    <div><b><?= htmlspecialchars(\App\Services\HrOperationsService::formatDuration((int) ($off['effective_seconds'] ?? 0))) ?></b></div>
+                                                </div>
+                                            <?php endforeach; ?>
+                                        </div>
                                     </div>
                                 <?php endif; ?>
                             </td>

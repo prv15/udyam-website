@@ -25,9 +25,12 @@ $router->get('/admin/search', [
 ]);
 $router->get('/admin/notification-center', [\App\Controllers\Admin\NotificationCenterController::class, 'index']);
 $router->get('/admin/notification-center/feed', [\App\Controllers\Admin\NotificationCenterController::class, 'feed']);
+$router->post('/admin/notification-center/send', [\App\Controllers\Admin\NotificationCenterController::class, 'send']);
 $router->post('/admin/notification-center/read-all', [\App\Controllers\Admin\NotificationCenterController::class, 'readAll']);
 $router->post('/admin/notification-center/{id}/read', [\App\Controllers\Admin\NotificationCenterController::class, 'read']);
 $router->post('/admin/notification-center/{id}/delete', [\App\Controllers\Admin\NotificationCenterController::class, 'delete']);
+$router->post('/admin/settings/attendance', [\App\Controllers\Admin\HrAttendanceController::class, 'saveSettings']);
+$router->post('/admin/settings/attendance/reset', [\App\Controllers\Admin\HrAttendanceController::class, 'resetSettings']);
 $router->get('/admin/system/migrations', [\App\Controllers\Admin\SystemMigrationController::class, 'index']);
 $router->post('/admin/system/migrations/enterprise-erp', [\App\Controllers\Admin\SystemMigrationController::class, 'applyEnterpriseExtension']);
 $router->post('/admin/system/migrations/staff-management', [\App\Controllers\Admin\SystemMigrationController::class, 'applyStaffManagement']);
@@ -185,6 +188,10 @@ $router->get('/admin/attendance', [\App\Controllers\Admin\HrAttendanceController
 $router->get('/admin/attendance/my', [\App\Controllers\Admin\HrAttendanceController::class, 'my']);
 $router->post('/admin/attendance/punch-in', [\App\Controllers\Admin\HrAttendanceController::class, 'punchIn']);
 $router->post('/admin/attendance/punch-out', [\App\Controllers\Admin\HrAttendanceController::class, 'punchOut']);
+$router->post('/admin/attendance/heartbeat', [\App\Controllers\Admin\HrAttendanceController::class, 'heartbeat']);
+$router->post('/admin/attendance/idle-offline', [\App\Controllers\Admin\HrAttendanceController::class, 'idleOffline']);
+$router->post('/admin/attendance/sync-policy', [\App\Controllers\Admin\HrAttendanceController::class, 'syncPolicy']);
+$router->post('/admin/attendance/overtime', [\App\Controllers\Admin\HrAttendanceController::class, 'declareOvertime']);
 $router->get('/admin/attendance/timesheets', [\App\Controllers\Admin\HrAttendanceController::class, 'timesheets']);
 $router->get('/admin/attendance/timesheets/export', [\App\Controllers\Admin\HrAttendanceController::class, 'exportTimesheets']);
 $router->post('/admin/attendance/sessions/adjust', [\App\Controllers\Admin\HrAttendanceController::class, 'adjustSession']);

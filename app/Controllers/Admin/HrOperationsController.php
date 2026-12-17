@@ -138,7 +138,7 @@ final class HrOperationsController extends AdminController
         $user = $this->shared['user'];
         $userId = (int) ($user['id'] ?? 0);
         $canViewTeam = $this->permissions->can($user, 'todos', 'view_team') || ($user['user_type'] ?? '') === 'admin';
-        $canAssignOthers = $this->permissions->can($user, 'todos', 'create') && $canViewTeam;
+        $canAssignOthers = true;
 
         $scope = $this->request->string('scope', $canViewTeam ? 'all' : 'mine');
         if (!$canViewTeam) {
@@ -162,6 +162,7 @@ final class HrOperationsController extends AdminController
             'canViewTeam' => $canViewTeam,
             'canAssignOthers' => $canAssignOthers,
             'staffOptions' => $this->hr->staffDirectoryOptions(),
+            'assignableUsers' => $this->hr->assignableUserOptions(),
             'partnerOptions' => $this->hr->partnerOptions(),
             'categories' => HrOperationsService::WORK_CATEGORIES,
             'priorities' => HrOperationsService::PRIORITIES,
@@ -175,14 +176,16 @@ final class HrOperationsController extends AdminController
         $this->csrf();
         $user = $this->shared['user'];
         $actorId = (int) ($user['id'] ?? 0);
-        $canAssignOthers = ($user['user_type'] ?? '') === 'admin' || ($this->permissions->can($user, 'todos', 'create') && $this->permissions->can($user, 'todos', 'view_team'));
 
         $title = trim($this->request->string('title'));
         if ($title === '') {
             $this->redirectError('/admin/operations/todos', 'Task title is required.');
         }
 
-        $targetStaffId = $canAssignOthers ? ($this->request->integer('staff_user_id') ?: $actorId) : $actorId;
+        $requestedTarget = $this->request->integer('staff_user_id');
+        $validUserIds = array_map(static fn (array $u): int => (int) $u['id'], $this->hr->assignableUserOptions());
+        $targetStaffId = ($requestedTarget > 0 && in_array($requestedTarget, $validUserIds, true)) ? $requestedTarget : $actorId;
+
         $this->hr->createTodo([
             'staff_user_id' => $targetStaffId,
             'customer_record_id' => $this->request->integer('customer_record_id') ?: null,
@@ -195,7 +198,10 @@ final class HrOperationsController extends AdminController
             'due_date' => $this->request->string('due_date', date('Y-m-d')),
         ], $actorId);
 
-        $this->redirectSuccess('/admin/operations/todos', 'To-do task added cleanly.');
+        $msg = $targetStaffId !== $actorId
+            ? 'Task assigned and real-time notification sent.'
+            : 'To-do task added cleanly.';
+        $this->redirectSuccess('/admin/operations/todos' . ($targetStaffId !== $actorId ? '?tab=delegated' : ''), $msg);
     }
 
     public function logTodo(int $id): never

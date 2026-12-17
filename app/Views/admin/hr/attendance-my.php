@@ -7,6 +7,9 @@ $todaySeconds = (int) ($hrStatus['today_total_seconds'] ?? 0);
 $daily = $summary['daily'] ?? [];
 $sessions = $summary['sessions'] ?? [];
 $reconcile = $summary['reconciliation'] ?? null;
+$offlineLogs = $summary['offline_logs'] ?? [];
+$totalOfflineSeconds = (int) ($summary['total_offline_seconds'] ?? 0);
+$hrSettings = $hrSettings ?? \App\Services\AttendanceSettingsService::defaults();
 $prevMonth = date('Y-m', strtotime($month . '-01 -1 month'));
 $nextMonth = date('Y-m', strtotime($month . '-01 +1 month'));
 ?>
@@ -51,7 +54,22 @@ $nextMonth = date('Y-m', strtotime($month . '-01 +1 month'));
         </div>
         <div class="hr-hero-actions">
             <button type="button" class="btn btn-danger hr-punch-cta" data-hr-punchout-open><i data-lucide="square"></i> Punch Out Now</button>
+            <?php if (!empty($hrStatus['can_declare_overtime'])): ?>
+                <button type="button" class="btn" data-hr-open-modal="hrOvertimeModal"><i data-lucide="clock-plus"></i> Declare Overtime</button>
+            <?php endif; ?>
             <a class="btn" href="<?= htmlspecialchars(url('/admin/operations/todos?tab=today')) ?>"><i data-lucide="list-checks"></i> View Today's To-Dos</a>
+        </div>
+    </div>
+    <div class="card hr-policy-banner">
+        <div>
+            <strong>Shift Rules (Asia/Kolkata):</strong>
+            Office Hours <b><?= htmlspecialchars(date('h:i A', strtotime((string) ($hrSettings['office_start'] ?? '09:00')))) ?> – <?= htmlspecialchars(date('h:i A', strtotime((string) ($hrSettings['office_end'] ?? '18:00')))) ?> IST</b>
+            · Inactivity Auto-Offline: <b><?= !empty($hrSettings['idle_enabled']) ? ((int) $hrSettings['idle_value'] . ' ' . htmlspecialchars((string) $hrSettings['idle_unit'])) : 'Off' ?></b>
+            <?php if (!empty($activeSession['is_overtime']) && !empty($activeSession['overtime_until'])): ?>
+                · <span class="hr-badge tone-purple">Overtime approved till <?= htmlspecialchars(date('h:i A', strtotime((string) $activeSession['overtime_until']))) ?> IST</span>
+            <?php elseif (!empty($hrSettings['auto_punchout_enabled'])): ?>
+                · Auto punch-out at <b><?= htmlspecialchars(date('h:i A', strtotime((string) ($hrSettings['office_end'] ?? '18:00')))) ?> IST</b> unless overtime is declared before <b><?= htmlspecialchars((string) ($hrStatus['overtime_cutoff_label'] ?? '05:30 PM IST')) ?></b>
+            <?php endif; ?>
         </div>
     </div>
 <?php else: ?>
@@ -165,3 +183,63 @@ $nextMonth = date('Y-m', strtotime($month . '-01 +1 month'));
         <?php endif; ?>
     </section>
 </div>
+
+<section class="card hr-panel" style="margin-top:18px">
+    <div class="hr-panel-head">
+        <div>
+            <h3>Inactivity &amp; Offline Period Logs</h3>
+            <p>Recorded automatically whenever a staff member is inactive beyond the configured idle timeout (Total offline in <?= htmlspecialchars(date('M Y', strtotime($month . '-01'))) ?>: <strong><?= htmlspecialchars(\App\Services\HrOperationsService::formatDuration($totalOfflineSeconds)) ?></strong>).</p>
+        </div>
+    </div>
+    <?php if ($offlineLogs === []): ?>
+        <div class="hr-empty-state"><i data-lucide="shield-check"></i><strong>No inactivity offline periods recorded</strong><span>All tracked sessions stayed active within the idle threshold.</span></div>
+    <?php else: ?>
+        <div class="hr-table-wrap">
+            <table class="data-table">
+                <thead><tr><th>Date</th><th>Offline From</th><th>Back Online</th><th>Offline Duration</th><th>Note</th></tr></thead>
+                <tbody>
+                    <?php foreach ($offlineLogs as $off): ?>
+                        <tr>
+                            <td><strong><?= htmlspecialchars(date('d M Y', strtotime((string) $off['work_date']))) ?></strong></td>
+                            <td><?= htmlspecialchars(date('h:i:s A', strtotime((string) $off['offline_started_at']))) ?> IST</td>
+                            <td><?= $off['offline_ended_at'] ? htmlspecialchars(date('h:i:s A', strtotime((string) $off['offline_ended_at']))) . ' IST' : '<span class="hr-badge tone-rose">Still Offline</span>' ?></td>
+                            <td><strong><?= htmlspecialchars(\App\Services\HrOperationsService::formatDuration((int) ($off['effective_seconds'] ?? 0))) ?></strong></td>
+                            <td><?= htmlspecialchars((string) ($off['note'] ?? 'Inactivity timeout')) ?></td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    <?php endif; ?>
+</section>
+
+<?php if (!empty($hrStatus['can_declare_overtime'])): ?>
+<div class="hr-modal-backdrop" id="hrOvertimeModal" hidden>
+    <div class="hr-modal-card" role="dialog" aria-modal="true">
+        <div class="hr-modal-head">
+            <div><span class="staff-eyebrow">Overtime Extension</span><h3>Declare Today's Overtime</h3></div>
+            <button type="button" class="hr-modal-close" data-hr-close-modal="hrOvertimeModal"><i data-lucide="x"></i></button>
+        </div>
+        <p class="hr-modal-sub">Must be submitted at least <?= (int) ($hrSettings['overtime_cutoff_minutes'] ?? 30) ?> mins before office closing time (by <strong><?= htmlspecialchars((string) ($hrStatus['overtime_cutoff_label'] ?? '05:30 PM IST')) ?></strong>).</p>
+        <form method="post" action="<?= htmlspecialchars(url('/admin/attendance/overtime')) ?>" class="admin-form">
+            <?= csrf_field() ?>
+            <label>Overtime End Time (IST) *
+                <input type="time" name="overtime_until" value="20:00" required>
+            </label>
+            <label>Overtime Task / Reason *
+                <textarea name="overtime_reason" rows="3" required maxlength="400" placeholder="Mention the deliverable or client call requiring extra hours..."></textarea>
+            </label>
+            <div class="hr-modal-actions">
+                <button type="button" class="btn" data-hr-close-modal="hrOvertimeModal">Cancel</button>
+                <button type="submit" class="btn btn-primary">Save Overtime Shift</button>
+            </div>
+        </form>
+    </div>
+</div>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    document.querySelectorAll('[data-hr-open-modal="hrOvertimeModal"]').forEach((b) => b.addEventListener('click', () => { const m = document.getElementById('hrOvertimeModal'); if (m) m.hidden = false; }));
+    document.querySelectorAll('[data-hr-close-modal="hrOvertimeModal"]').forEach((b) => b.addEventListener('click', () => { const m = document.getElementById('hrOvertimeModal'); if (m) m.hidden = true; }));
+});
+</script>
+<?php endif; ?>

@@ -44,6 +44,10 @@ content="width=device-width, initial-scale=1.0">
     <div class="alert alert-danger" role="alert"><?= htmlspecialchars((string) $message) ?></div>
 <?php endif; ?>
 
+<?php if ($message = \App\Core\Session::getFlash('info')): ?>
+    <div class="alert alert-info" role="alert"><?= htmlspecialchars((string) $message) ?></div>
+<?php endif; ?>
+
 <?php if (!empty($hrOfflineLocked)): ?>
 <div class="hr-offline-gate" role="dialog" aria-modal="true" aria-labelledby="hrOfflineGateTitle">
     <div class="hr-offline-gate-card">
@@ -127,6 +131,28 @@ content="width=device-width, initial-scale=1.0">
 <?php require __DIR__.'/../partials/footer.php'; ?>
 
 </div>
+
+<div class="udyam-toast-stack" id="udyamToastStack" aria-live="polite" aria-atomic="true"></div>
+
+<?php
+$hrPolSettings = is_array($hrAttendanceSettings ?? null) ? $hrAttendanceSettings : \App\Services\AttendanceSettingsService::defaults();
+$hrPolStatus = is_array($hrStatus ?? null) ? $hrStatus : [];
+$hrClientPolicy = [
+    'isStaffTracked' => !empty($user) && empty($hrPolStatus['is_exempt']) && (($user['user_type'] ?? '') === 'staff'),
+    'isOnline' => !empty($hrPolStatus['is_online']),
+    'idleEnabled' => !empty($hrPolSettings['idle_enabled']),
+    'idleTimeoutSeconds' => (int) ($hrPolSettings['idle_timeout_seconds'] ?? 600),
+    'autoPunchOutEnabled' => !empty($hrPolSettings['auto_punchout_enabled']),
+    'autoPunchOutAtMs' => $hrPolStatus['auto_punchout_at_ms'] ?? null,
+    'serverNowMs' => $hrPolStatus['server_now_ms'] ?? (time() * 1000),
+    'heartbeatUrl' => url('/admin/attendance/heartbeat'),
+    'idleOfflineUrl' => url('/admin/attendance/idle-offline'),
+    'syncPolicyUrl' => url('/admin/attendance/sync-policy'),
+    'myAttendanceUrl' => url('/admin/attendance/my'),
+    'todosUrl' => url('/admin/operations/todos'),
+];
+?>
+<script>window.udyamHrPolicy = <?= json_encode($hrClientPolicy, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
 
 <?php require __DIR__.'/../partials/scripts.php'; ?>
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>

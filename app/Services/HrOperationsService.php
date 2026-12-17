@@ -109,6 +109,49 @@ final class HrOperationsService
         if ((int) $colStmt->fetchColumn() === 0) {
             $this->db->exec('ALTER TABLE users ADD COLUMN hr_exempt TINYINT(1) NOT NULL DEFAULT 0 AFTER employment_status');
         }
+
+        try {
+            $sessCols = $this->db->query('SHOW COLUMNS FROM staff_attendance_sessions')->fetchAll(PDO::FETCH_COLUMN);
+            $sessAlters = [
+                'last_activity_at' => 'ALTER TABLE staff_attendance_sessions ADD COLUMN last_activity_at DATETIME NULL AFTER punched_in_at',
+                'close_reason' => "ALTER TABLE staff_attendance_sessions ADD COLUMN close_reason VARCHAR(40) NOT NULL DEFAULT 'manual' AFTER source",
+                'is_overtime' => 'ALTER TABLE staff_attendance_sessions ADD COLUMN is_overtime TINYINT(1) NOT NULL DEFAULT 0 AFTER close_reason',
+                'overtime_until' => 'ALTER TABLE staff_attendance_sessions ADD COLUMN overtime_until DATETIME NULL AFTER is_overtime',
+                'overtime_reason' => 'ALTER TABLE staff_attendance_sessions ADD COLUMN overtime_reason VARCHAR(500) NULL AFTER overtime_until',
+                'overtime_requested_at' => 'ALTER TABLE staff_attendance_sessions ADD COLUMN overtime_requested_at DATETIME NULL AFTER overtime_reason',
+            ];
+            foreach ($sessAlters as $col => $ddl) {
+                if (!in_array($col, $sessCols, true)) {
+                    $this->db->exec($ddl);
+                }
+            }
+
+            $this->db->exec(
+                "CREATE TABLE IF NOT EXISTS staff_attendance_offline_logs (
+                    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                    staff_user_id BIGINT UNSIGNED NOT NULL,
+                    session_id BIGINT UNSIGNED NULL,
+                    work_date DATE NOT NULL,
+                    offline_started_at DATETIME NOT NULL,
+                    offline_ended_at DATETIME NULL,
+                    duration_seconds INT UNSIGNED NOT NULL DEFAULT 0,
+                    reason VARCHAR(40) NOT NULL DEFAULT 'inactivity',
+                    note VARCHAR(500) NULL,
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    INDEX idx_hr_offline_staff_date (staff_user_id, work_date, offline_started_at),
+                    INDEX idx_hr_offline_open (staff_user_id, offline_ended_at)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+            );
+            $this->notifications->ensureRealtimeSchema();
+        } catch (Throwable) {
+            // Best-effort additive bootstrap; System Updates also applies 20261217 migration SQL cleanly.
+        }
+    }
+
+    public function attendanceSettings(): array
+    {
+        return (new AttendanceSettingsService($this->db))->get();
     }
 
     public function isExempt(array $user): bool
@@ -186,6 +229,28 @@ final class HrOperationsService
         }
 
         $isOnline = $exempt || $openSession !== null;
+        $settings = $this->attendanceSettings();
+        $nowIst = AttendanceSettingsService::nowIst();
+        $autoPunchOutAtMs = null;
+        $overtimeCutoffLabel = null;
+        $canDeclareOvertime = false;
+        if (!$exempt && $openSession !== null) {
+            $workDate = (string) ($openSession['work_date'] ?? $today);
+            $officeEndDt = AttendanceSettingsService::officeEndForDate($workDate, $settings);
+            $cutoffDt = AttendanceSettingsService::overtimeCutoffForDate($workDate, $settings);
+            $overtimeCutoffLabel = $cutoffDt->format('h:i A') . ' IST';
+            $canDeclareOvertime = empty($openSession['is_overtime']) && $nowIst <= $cutoffDt;
+
+            if (!empty($settings['auto_punchout_enabled'])) {
+                if (!empty($openSession['is_overtime']) && !empty($openSession['overtime_until'])) {
+                    $otDt = new DateTimeImmutable((string) $openSession['overtime_until'], new \DateTimeZone(AttendanceSettingsService::TIMEZONE));
+                    $autoPunchOutAtMs = $otDt->getTimestamp() * 1000;
+                } elseif (strtotime((string) $openSession['punched_in_at']) < $officeEndDt->getTimestamp()) {
+                    $autoPunchOutAtMs = $officeEndDt->getTimestamp() * 1000;
+                }
+            }
+        }
+
         return [
             'is_admin' => $isAdmin,
             'is_exempt' => $exempt,
@@ -198,7 +263,12 @@ final class HrOperationsService
             'today_leave' => $todayApprovedLeave,
             'pending_leaves_count' => $pendingLeavesCount,
             'today_date' => $today,
-            'server_time_label' => date('d M Y, h:i A'),
+            'server_time_label' => $nowIst->format('d M Y, h:i A') . ' IST',
+            'server_now_ms' => $nowIst->getTimestamp() * 1000,
+            'auto_punchout_at_ms' => $autoPunchOutAtMs,
+            'overtime_cutoff_label' => $overtimeCutoffLabel,
+            'can_declare_overtime' => $canDeclareOvertime,
+            'office_end_label' => AttendanceSettingsService::officeEndForDate($today, $settings)->format('h:i A') . ' IST',
         ];
     }
 
@@ -209,6 +279,17 @@ final class HrOperationsService
              FROM users
              WHERE user_type='staff' AND deleted_at IS NULL
              ORDER BY name ASC"
+        )->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    public function assignableUserOptions(): array
+    {
+        return $this->db->query(
+            "SELECT id, COALESCE(NULLIF(display_name,''), CONCAT_WS(' ', first_name, last_name)) AS name,
+                    user_type, employee_code, designation, department
+             FROM users
+             WHERE user_type IN ('admin','staff') AND status='active' AND deleted_at IS NULL
+             ORDER BY CASE WHEN user_type='admin' THEN 0 ELSE 1 END, name ASC"
         )->fetchAll(PDO::FETCH_ASSOC);
     }
 
@@ -225,6 +306,7 @@ final class HrOperationsService
 
     public function punchIn(int $staffUserId, string $workMode = 'office', string $note = ''): array
     {
+        $this->enforceActiveSessionPolicies(['id' => $staffUserId, 'user_type' => 'staff']);
         $open = $this->openSession($staffUserId);
         if ($open !== null) {
             return $open;
@@ -233,18 +315,28 @@ final class HrOperationsService
         if (!array_key_exists($workMode, self::WORK_MODES)) {
             $workMode = 'office';
         }
-        $now = date('Y-m-d H:i:s');
-        $today = date('Y-m-d');
+        $nowIst = AttendanceSettingsService::nowIst();
+        $now = $nowIst->format('Y-m-d H:i:s');
+        $today = $nowIst->format('Y-m-d');
         $cleanNote = mb_substr(trim($note), 0, 500);
 
         $stmt = $this->db->prepare(
-            "INSERT INTO staff_attendance_sessions (staff_user_id, work_date, punched_in_at, work_mode, punch_in_note, source)
-             VALUES (?, ?, ?, ?, ?, 'self')"
+            "INSERT INTO staff_attendance_sessions (staff_user_id, work_date, punched_in_at, last_activity_at, work_mode, punch_in_note, source)
+             VALUES (?, ?, ?, ?, ?, ?, 'self')"
         );
-        $stmt->execute([$staffUserId, $today, $now, $workMode, $cleanNote !== '' ? $cleanNote : null]);
+        $stmt->execute([$staffUserId, $today, $now, $now, $workMode, $cleanNote !== '' ? $cleanNote : null]);
         $id = (int) $this->db->lastInsertId();
 
-        $this->logStaffActivity($staffUserId, $staffUserId, 'punch_in', 'Punched in (' . self::WORK_MODES[$workMode] . ') at ' . date('h:i A') . '.', [
+        // Close any open inactivity offline log period now that the employee is back online.
+        $openOffStmt = $this->db->prepare('SELECT id, offline_started_at FROM staff_attendance_offline_logs WHERE staff_user_id=? AND offline_ended_at IS NULL');
+        $openOffStmt->execute([$staffUserId]);
+        foreach ($openOffStmt->fetchAll(PDO::FETCH_ASSOC) as $off) {
+            $offDur = max(0, strtotime($now) - strtotime((string) $off['offline_started_at']));
+            $this->db->prepare('UPDATE staff_attendance_offline_logs SET offline_ended_at=?, duration_seconds=? WHERE id=?')
+                ->execute([$now, $offDur, (int) $off['id']]);
+        }
+
+        $this->logStaffActivity($staffUserId, $staffUserId, 'punch_in', 'Punched in (' . self::WORK_MODES[$workMode] . ') at ' . $nowIst->format('h:i A') . ' IST.', [
             'session_id' => $id,
             'work_mode' => $workMode,
             'work_date' => $today,
@@ -254,33 +346,259 @@ final class HrOperationsService
         return $this->openSession($staffUserId) ?? ['id' => $id, 'punched_in_at' => $now, 'work_date' => $today];
     }
 
-    public function punchOut(int $staffUserId, string $note = ''): ?array
+    public function punchOut(int $staffUserId, string $note = '', string $closeReason = 'manual', ?string $forcedOutAt = null): ?array
     {
         $open = $this->openSession($staffUserId);
         if ($open === null) {
             return null;
         }
 
-        $now = date('Y-m-d H:i:s');
+        $nowIst = AttendanceSettingsService::nowIst();
+        $now = $forcedOutAt !== null && trim($forcedOutAt) !== '' ? $forcedOutAt : $nowIst->format('Y-m-d H:i:s');
         $duration = max(0, strtotime($now) - strtotime((string) $open['punched_in_at']));
         $cleanNote = mb_substr(trim($note), 0, 500);
 
         $stmt = $this->db->prepare(
-            'UPDATE staff_attendance_sessions SET punched_out_at=?, duration_seconds=?, punch_out_note=? WHERE id=? AND punched_out_at IS NULL'
+            'UPDATE staff_attendance_sessions SET punched_out_at=?, duration_seconds=?, punch_out_note=?, close_reason=? WHERE id=? AND punched_out_at IS NULL'
         );
-        $stmt->execute([$now, $duration, $cleanNote !== '' ? $cleanNote : null, (int) $open['id']]);
+        $stmt->execute([$now, $duration, $cleanNote !== '' ? $cleanNote : null, $closeReason, (int) $open['id']]);
 
         $hoursFormatted = self::formatDuration($duration);
+        $labelTime = date('h:i A', strtotime($now));
         $this->logStaffActivity(
             $staffUserId,
             $staffUserId,
             'punch_out',
-            'Punched out at ' . date('h:i A') . ' (Session: ' . $hoursFormatted . ').',
-            ['session_id' => (int) $open['id'], 'duration_seconds' => $duration]
+            'Punched out (' . $closeReason . ') at ' . $labelTime . ' IST (Session: ' . $hoursFormatted . ').',
+            ['session_id' => (int) $open['id'], 'duration_seconds' => $duration, 'close_reason' => $closeReason]
         );
-        $this->audit->log($staffUserId, 'punch_out', 'attendance', 'attendance_session', (int) $open['id'], ['duration_seconds' => $duration]);
+        $this->audit->log($staffUserId, 'punch_out', 'attendance', 'attendance_session', (int) $open['id'], ['duration_seconds' => $duration, 'close_reason' => $closeReason]);
 
-        return array_merge($open, ['punched_out_at' => $now, 'duration_seconds' => $duration]);
+        return array_merge($open, ['punched_out_at' => $now, 'duration_seconds' => $duration, 'close_reason' => $closeReason]);
+    }
+
+    public function touchHeartbeat(int $staffUserId): void
+    {
+        if ($staffUserId < 1) {
+            return;
+        }
+        $now = AttendanceSettingsService::nowIst()->format('Y-m-d H:i:s');
+        $this->db->prepare(
+            'UPDATE staff_attendance_sessions SET last_activity_at = ? WHERE staff_user_id = ? AND punched_out_at IS NULL'
+        )->execute([$now, $staffUserId]);
+    }
+
+    public function markIdleOffline(int $staffUserId, ?string $forcedAt = null): ?array
+    {
+        $open = $this->openSession($staffUserId);
+        if ($open === null || $this->isExempt(['id' => $staffUserId, 'user_type' => 'staff'])) {
+            return null;
+        }
+
+        $settings = $this->attendanceSettings();
+        $nowIst = AttendanceSettingsService::nowIst();
+        $offlineAt = $forcedAt ?: $nowIst->format('Y-m-d H:i:s');
+        if (strtotime($offlineAt) < strtotime((string) $open['punched_in_at'])) {
+            $offlineAt = $nowIst->format('Y-m-d H:i:s');
+        }
+        $unitLabel = (int) $settings['idle_value'] . ' ' . $settings['idle_unit'];
+        $note = 'Auto-offline due to inactivity (' . $unitLabel . ').';
+
+        $closed = $this->punchOut($staffUserId, $note, 'idle_timeout', $offlineAt);
+        if ($closed === null) {
+            return null;
+        }
+
+        $workDate = date('Y-m-d', strtotime($offlineAt));
+        $this->db->prepare(
+            "INSERT INTO staff_attendance_offline_logs (staff_user_id, session_id, work_date, offline_started_at, reason, note)
+             VALUES (?, ?, ?, ?, 'inactivity', ?)"
+        )->execute([$staffUserId, (int) $open['id'], $workDate, $offlineAt, $note]);
+
+        $staffName = $this->userDisplayName($staffUserId);
+        $this->logStaffActivity(
+            $staffUserId,
+            $staffUserId,
+            'idle_offline',
+            'Went offline due to inactivity (' . $unitLabel . ') at ' . date('h:i A', strtotime($offlineAt)) . ' IST.',
+            ['session_id' => (int) $open['id'], 'offline_started_at' => $offlineAt]
+        );
+        $this->notifications->notifyUser(
+            $staffUserId,
+            'idle_offline',
+            'Marked Offline (Inactivity)',
+            'You were inactive for ' . $unitLabel . ' and automatically set offline at ' . date('h:i A', strtotime($offlineAt)) . ' IST. Punch in to resume.',
+            '/admin/attendance/my',
+            null,
+            'attendance_session',
+            (int) $open['id'],
+            'self_notifications'
+        );
+        $this->notifications->notifyRoleModule(
+            'attendance',
+            'idle_offline',
+            'Staff auto-offline (inactivity)',
+            $staffName . ' went offline due to inactivity (' . $unitLabel . ') at ' . date('h:i A', strtotime($offlineAt)) . ' IST.',
+            '/admin/attendance/timesheets',
+            'view',
+            $staffUserId,
+            'attendance_session',
+            (int) $open['id']
+        );
+
+        return $closed;
+    }
+
+    public function declareOvertime(int $staffUserId, string $overtimeUntilTime, string $reason): ?string
+    {
+        $open = $this->openSession($staffUserId);
+        if ($open === null) {
+            return 'Please punch in first before declaring overtime.';
+        }
+
+        $settings = $this->attendanceSettings();
+        $nowIst = AttendanceSettingsService::nowIst();
+        $workDate = (string) $open['work_date'];
+        $officeEndDt = AttendanceSettingsService::officeEndForDate($workDate, $settings);
+        $cutoffDt = AttendanceSettingsService::overtimeCutoffForDate($workDate, $settings);
+
+        if ($nowIst > $cutoffDt) {
+            return 'Overtime must be added at least ' . (int) $settings['overtime_cutoff_minutes'] . ' minutes before office punch-out time (by ' . $cutoffDt->format('h:i A') . ' IST).';
+        }
+
+        $cleanTime = trim($overtimeUntilTime);
+        if (!preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/', $cleanTime)) {
+            return 'Please choose a valid overtime end time (HH:MM).';
+        }
+        $otDt = DateTimeImmutable::createFromFormat('Y-m-d H:i:s', $workDate . ' ' . $cleanTime . ':00', new \DateTimeZone(AttendanceSettingsService::TIMEZONE));
+        if (!$otDt || $otDt <= $officeEndDt) {
+            return 'Overtime end time must be after office closing time (' . $officeEndDt->format('h:i A') . ' IST).';
+        }
+
+        $cleanReason = trim($reason);
+        if ($cleanReason === '') {
+            return 'Please mention the task or reason for overtime.';
+        }
+
+        $nowStr = $nowIst->format('Y-m-d H:i:s');
+        $otStr = $otDt->format('Y-m-d H:i:s');
+        $this->db->prepare(
+            'UPDATE staff_attendance_sessions
+             SET is_overtime = 1, overtime_until = ?, overtime_reason = ?, overtime_requested_at = ?
+             WHERE id = ?'
+        )->execute([$otStr, mb_substr($cleanReason, 0, 500), $nowStr, (int) $open['id']]);
+
+        $staffName = $this->userDisplayName($staffUserId);
+        $this->logStaffActivity(
+            $staffUserId,
+            $staffUserId,
+            'overtime_declared',
+            'Declared overtime till ' . $otDt->format('h:i A') . ' IST (' . mb_substr($cleanReason, 0, 120) . ').',
+            ['session_id' => (int) $open['id'], 'overtime_until' => $otStr]
+        );
+        $this->notifications->notifyRoleModule(
+            'attendance',
+            'overtime_declared',
+            'Staff overtime declared',
+            $staffName . ' scheduled overtime until ' . $otDt->format('h:i A') . ' IST: ' . mb_substr($cleanReason, 0, 140),
+            '/admin/attendance/timesheets',
+            'view',
+            $staffUserId,
+            'attendance_session',
+            (int) $open['id']
+        );
+
+        return null;
+    }
+
+    /**
+     * Enforces automatic punch-out at office hours end (IST) unless valid overtime was declared,
+     * and catches up server-side inactivity timeouts if a tab remained closed.
+     *
+     * @return array{auto_closed: bool, reason?: string, message?: string}
+     */
+    public function enforceActiveSessionPolicies(array $user): array
+    {
+        if ($this->isExempt($user)) {
+            return ['auto_closed' => false];
+        }
+        $userId = (int) ($user['id'] ?? 0);
+        if ($userId < 1) {
+            return ['auto_closed' => false];
+        }
+
+        $open = $this->openSession($userId);
+        if ($open === null) {
+            return ['auto_closed' => false];
+        }
+
+        $settings = $this->attendanceSettings();
+        $tz = new \DateTimeZone(AttendanceSettingsService::TIMEZONE);
+        $nowIst = AttendanceSettingsService::nowIst();
+        $workDate = (string) $open['work_date'];
+        $todayIst = $nowIst->format('Y-m-d');
+
+        // 1. Auto punch-out at Office End Time (or Overtime End Time if overtime declared)
+        if (!empty($settings['auto_punchout_enabled'])) {
+            $isOvertime = !empty($open['is_overtime']) && !empty($open['overtime_until']);
+            $targetEndDt = $isOvertime
+                ? (DateTimeImmutable::createFromFormat('Y-m-d H:i:s', (string) $open['overtime_until'], $tz) ?: AttendanceSettingsService::officeEndForDate($workDate, $settings))
+                : AttendanceSettingsService::officeEndForDate($workDate, $settings);
+
+            $punchedInTs = strtotime((string) $open['punched_in_at']);
+            $targetEndTs = $targetEndDt->getTimestamp();
+
+            // Close if punched in before closing time and now >= closing time, OR if it's a stale previous-day session.
+            $shouldCloseByOfficeHours = ($punchedInTs <= $targetEndTs && $nowIst->getTimestamp() >= $targetEndTs)
+                || ($workDate < $todayIst);
+
+            if ($shouldCloseByOfficeHours) {
+                $outTs = $punchedInTs <= $targetEndTs ? $targetEndTs : strtotime($workDate . ' 23:59:59');
+                $outStr = date('Y-m-d H:i:s', $outTs);
+                $reason = $isOvertime ? 'auto_overtime_end' : 'auto_office_end';
+                $msg = $isOvertime
+                    ? 'Automatically punched out at declared overtime end (' . date('h:i A', $outTs) . ' IST).'
+                    : 'Automatically punched out at office closing time (' . $targetEndDt->format('h:i A') . ' IST).';
+
+                $this->punchOut($userId, $msg, $reason, $outStr);
+                $this->notifications->notifyUser(
+                    $userId,
+                    'auto_punch_out',
+                    'Auto Punched Out (Office Hours)',
+                    $msg,
+                    '/admin/attendance/my',
+                    null,
+                    'attendance_session',
+                    (int) $open['id'],
+                    'self_notifications'
+                );
+                $this->notifications->notifyRoleModule(
+                    'attendance',
+                    'auto_punch_out',
+                    'Staff auto punched out',
+                    $this->userDisplayName($userId) . ': ' . $msg,
+                    '/admin/attendance/timesheets',
+                    'view',
+                    $userId,
+                    'attendance_session',
+                    (int) $open['id']
+                );
+                return ['auto_closed' => true, 'reason' => $reason, 'message' => $msg];
+            }
+        }
+
+        // 2. Server-side Inactivity catch-up if tab closed/backgrounded without JS idle-offline ping
+        if (!empty($settings['idle_enabled']) && !empty($open['last_activity_at'])) {
+            $idleSec = (int) $settings['idle_timeout_seconds'];
+            $elapsed = $nowIst->getTimestamp() - strtotime((string) $open['last_activity_at']);
+            if ($elapsed >= ($idleSec + 20)) {
+                $offlineAt = date('Y-m-d H:i:s', strtotime((string) $open['last_activity_at']) + $idleSec);
+                $this->markIdleOffline($userId, $offlineAt);
+                return ['auto_closed' => true, 'reason' => 'idle_timeout', 'message' => 'Marked offline due to inactivity.'];
+            }
+        }
+
+        return ['auto_closed' => false];
     }
 
     public function openSession(int $staffUserId): ?array
@@ -347,6 +665,27 @@ final class HrOperationsService
         $recStmt->execute([$staffUserId, $month]);
         $reconciliation = $recStmt->fetch(PDO::FETCH_ASSOC) ?: null;
 
+        $offlineLogs = [];
+        $totalOfflineSeconds = 0;
+        try {
+            $offStmt = $this->db->prepare(
+                'SELECT * FROM staff_attendance_offline_logs
+                 WHERE staff_user_id = ? AND work_date BETWEEN ? AND ?
+                 ORDER BY offline_started_at DESC'
+            );
+            $offStmt->execute([$staffUserId, $monthStart, $monthEnd]);
+            foreach ($offStmt->fetchAll(PDO::FETCH_ASSOC) as $offRow) {
+                $dur = $offRow['offline_ended_at'] !== null
+                    ? (int) $offRow['duration_seconds']
+                    : max(0, $nowTs - strtotime((string) $offRow['offline_started_at']));
+                $offRow['effective_seconds'] = $dur;
+                $totalOfflineSeconds += $dur;
+                $offlineLogs[] = $offRow;
+            }
+        } catch (Throwable) {
+            $offlineLogs = [];
+        }
+
         return [
             'month' => $month,
             'sessions' => $sessions,
@@ -354,6 +693,8 @@ final class HrOperationsService
             'days_worked' => count($daily),
             'total_seconds' => $totalSeconds,
             'reconciliation' => $reconciliation,
+            'offline_logs' => $offlineLogs,
+            'total_offline_seconds' => $totalOfflineSeconds,
         ];
     }
 
@@ -436,10 +777,29 @@ final class HrOperationsService
             $rosterDaysMap[(int) $rRow['staff_user_id']] = (int) $rRow['scheduled_days'];
         }
 
+        $offlineByStaff = [];
+        try {
+            $offStmt = $this->db->prepare(
+                'SELECT * FROM staff_attendance_offline_logs WHERE work_date BETWEEN ? AND ? ORDER BY offline_started_at DESC'
+            );
+            $offStmt->execute([$monthStart, $monthEnd]);
+            foreach ($offStmt->fetchAll(PDO::FETCH_ASSOC) as $offRow) {
+                $sid = (int) $offRow['staff_user_id'];
+                $dur = $offRow['offline_ended_at'] !== null
+                    ? (int) $offRow['duration_seconds']
+                    : max(0, $nowTs - strtotime((string) $offRow['offline_started_at']));
+                $offRow['effective_seconds'] = $dur;
+                $offlineByStaff[$sid][] = $offRow;
+            }
+        } catch (Throwable) {
+            $offlineByStaff = [];
+        }
+
         $rows = [];
         foreach ($staffList as $member) {
             $sid = (int) $member['id'];
             $staffSessions = $sessionsByStaff[$sid] ?? [];
+            $staffOffline = $offlineByStaff[$sid] ?? [];
             $workedSeconds = 0;
             $daysMap = [];
             $hasOpenSession = false;
@@ -450,6 +810,7 @@ final class HrOperationsService
                     $hasOpenSession = true;
                 }
             }
+            $offlineSeconds = array_sum(array_map(static fn (array $o): int => (int) ($o['effective_seconds'] ?? 0), $staffOffline));
             $rec = $reconcileMap[$sid] ?? null;
             $adjustmentSeconds = $rec ? (int) $rec['adjustment_seconds'] : 0;
             $netSeconds = max(0, $workedSeconds + $adjustmentSeconds);
@@ -459,6 +820,8 @@ final class HrOperationsService
             $rows[] = [
                 'staff' => $member,
                 'sessions' => $staffSessions,
+                'offline_logs' => $staffOffline,
+                'offline_seconds' => $offlineSeconds,
                 'days_worked' => $daysWorked,
                 'scheduled_days' => $rosterDaysMap[$sid] ?? 0,
                 'leave_days' => $leaveDays,
@@ -700,12 +1063,24 @@ final class HrOperationsService
                     ], $actorId, false);
                 }
             }
+            $spanLabel = date('d M', strtotime($startDate)) . ($endDate !== $startDate ? ' – ' . date('d M', strtotime($endDate)) : '');
             $this->logStaffActivity(
                 $sid,
                 $actorId,
                 'roster_assigned',
-                'Roster assigned: "' . $title . '" (' . date('d M', strtotime($startDate)) . ($endDate !== $startDate ? ' – ' . date('d M', strtotime($endDate)) : '') . ').',
+                'Roster assigned: "' . $title . '" (' . $spanLabel . ').',
                 ['title' => $title, 'start_date' => $startDate, 'end_date' => $endDate]
+            );
+            $this->notifications->notifyUser(
+                $sid,
+                'roster_assigned',
+                'New Roster Duty Assigned',
+                $this->userDisplayName($actorId) . ' assigned "' . $title . '" (' . $spanLabel . ').',
+                '/admin/operations/roster',
+                $actorId,
+                'roster_entry',
+                $createdIds[count($createdIds) - 1] ?? null,
+                'roster'
             );
         }
 
@@ -786,8 +1161,13 @@ final class HrOperationsService
         $where = ['t.deleted_at IS NULL'];
         $params = [];
 
+        $tab = (string) ($filters['tab'] ?? 'active');
         $scope = (string) ($filters['scope'] ?? ($canViewTeam ? 'all' : 'mine'));
-        if (!$canViewTeam || $scope === 'mine') {
+        if ($tab === 'delegated') {
+            $where[] = 't.created_by = :delegator_id AND t.staff_user_id <> :delegator_ne';
+            $params['delegator_id'] = $viewerId;
+            $params['delegator_ne'] = $viewerId;
+        } elseif (!$canViewTeam || $scope === 'mine') {
             $where[] = 't.staff_user_id = :viewer_id';
             $params['viewer_id'] = $viewerId;
         } elseif (!empty($filters['staff_user_id'])) {
@@ -807,7 +1187,6 @@ final class HrOperationsService
             $params['priority'] = $priority;
         }
 
-        $tab = (string) ($filters['tab'] ?? 'active');
         $today = date('Y-m-d');
         if ($tab === 'today') {
             $where[] = "(t.work_date = :today_wd OR t.due_date = :today_dd) AND t.status IN ('pending','in_progress','blocked')";
@@ -833,12 +1212,17 @@ final class HrOperationsService
         $sql = "SELECT t.*,
                        COALESCE(NULLIF(u.display_name,''), CONCAT_WS(' ', u.first_name, u.last_name)) AS staff_name,
                        u.employee_code,
+                       u.user_type AS assignee_type,
+                       COALESCE(NULLIF(cb.display_name,''), CONCAT_WS(' ', cb.first_name, cb.last_name)) AS assigned_by_name,
+                       cb.user_type AS assigned_by_type,
                        c.title AS partner_name
                 FROM staff_todos t
                 INNER JOIN users u ON u.id = t.staff_user_id
+                LEFT JOIN users cb ON cb.id = t.created_by
                 LEFT JOIN admin_records c ON c.id = t.customer_record_id
                 WHERE " . implode(' AND ', $where) . "
-                ORDER BY FIELD(t.status,'in_progress','blocked','pending','completed','cancelled'),
+                ORDER BY CASE WHEN t.created_by IS NOT NULL AND t.created_by <> t.staff_user_id AND t.status = 'pending' THEN 0 ELSE 1 END,
+                         FIELD(t.status,'in_progress','blocked','pending','completed','cancelled'),
                          t.due_date ASC,
                          FIELD(t.priority,'urgent','high','medium','low'),
                          t.created_at DESC
@@ -885,12 +1269,17 @@ final class HrOperationsService
              FROM staff_todos WHERE {$where}"
         )->fetch(PDO::FETCH_ASSOC) ?: [];
 
+        $delegated = (int) $this->db->query(
+            'SELECT COUNT(*) FROM staff_todos WHERE deleted_at IS NULL AND created_by=' . (int) $staffUserId . ' AND staff_user_id<>' . (int) $staffUserId
+        )->fetchColumn();
+
         return array_map('intval', [
             'active' => $row['active_count'] ?? 0,
             'today' => $row['today_count'] ?? 0,
             'overdue' => $row['overdue_count'] ?? 0,
             'completed' => $row['completed_count'] ?? 0,
             'early' => $row['early_count'] ?? 0,
+            'delegated' => $delegated,
         ]);
     }
 
@@ -918,11 +1307,30 @@ final class HrOperationsService
         ]);
         $todoId = (int) $this->db->lastInsertId();
 
-        $this->insertTodoLog($todoId, $actorId, 'created', 'Task created with deadline ' . date('d M Y', strtotime($dueDate)) . '.', null, $status);
-        $this->logStaffActivity($staffId, $actorId, 'todo_created', 'Created task "' . $title . '" (Deadline: ' . date('d M Y', strtotime($dueDate)) . ').', ['todo_id' => $todoId]);
+        $actorName = $this->userDisplayName($actorId);
+        $assigneeName = $this->userDisplayName($staffId);
+        $dueLabel = date('d M Y', strtotime($dueDate));
+        $logIntro = $staffId !== $actorId
+            ? 'Task assigned by ' . $actorName . ' to ' . $assigneeName . ' (Deadline: ' . $dueLabel . ').'
+            : 'Task created with deadline ' . $dueLabel . '.';
 
-        if ($notifyAdmin && $staffId === $actorId) {
-            $this->notifications->notifyAdmin('todo', 'New staff task added', '"' . $title . '" scheduled with deadline ' . date('d M Y', strtotime($dueDate)) . '.', '/admin/operations/todos', $staffId, 'todo', $todoId);
+        $this->insertTodoLog($todoId, $actorId, 'created', $logIntro, null, $status);
+        $this->logStaffActivity($staffId, $actorId, 'todo_created', ($staffId !== $actorId ? $actorName . ' assigned task "' . $title . '"' : 'Created task "' . $title . '"') . ' (Deadline: ' . $dueLabel . ').', ['todo_id' => $todoId]);
+
+        if ($staffId !== $actorId) {
+            $this->notifications->notifyUser(
+                $staffId,
+                'todo_assigned',
+                'New Task Assigned by ' . $actorName,
+                '"' . $title . '" (Deadline: ' . $dueLabel . '). Open your To-Do list to log updates or change status.',
+                '/admin/operations/todos',
+                $actorId,
+                'todo',
+                $todoId,
+                'todos'
+            );
+        } elseif ($notifyAdmin) {
+            $this->notifications->notifyAdmin('todo', 'New staff task added', $actorName . ' added "' . $title . '" (Deadline: ' . $dueLabel . ').', '/admin/operations/todos', $staffId, 'todo', $todoId, 'todos', null, $actorId);
         }
 
         return $todoId;
@@ -946,6 +1354,7 @@ final class HrOperationsService
             $this->applyTodoStatus($todo, $finalStatus, $actorId, $cleanNote, max(0, $minutesSpent));
         } else {
             $this->insertTodoLog($todoId, $actorId, 'progress_note', $cleanNote, $oldStatus, $oldStatus, null, null, max(0, $minutesSpent));
+            $actorName = $this->userDisplayName($actorId);
             $this->logStaffActivity(
                 (int) $todo['staff_user_id'],
                 $actorId,
@@ -953,6 +1362,20 @@ final class HrOperationsService
                 'Logged work on "' . $todo['title'] . '": ' . mb_substr($cleanNote, 0, 160),
                 ['todo_id' => $todoId, 'minutes_spent' => max(0, $minutesSpent)]
             );
+            $creatorId = (int) ($todo['created_by'] ?? 0);
+            if ($creatorId > 0 && $creatorId !== $actorId) {
+                $this->notifications->notifyUser(
+                    $creatorId,
+                    'todo_log_added',
+                    'Work Log Added on Assigned Task',
+                    $actorName . ' logged progress on "' . $todo['title'] . '": ' . mb_substr($cleanNote, 0, 140),
+                    '/admin/operations/todos?tab=delegated',
+                    $actorId,
+                    'todo',
+                    $todoId,
+                    'todos'
+                );
+            }
         }
 
         return true;
@@ -995,7 +1418,11 @@ final class HrOperationsService
             'old_due_date' => $currentDue,
             'new_due_date' => $newDueDate,
         ]);
-        $this->notifications->notifyAdmin('todo', 'Task deadline extended', 'Task "' . $todo['title'] . '" moved from ' . $currentDue . ' to ' . $newDueDate . '.', '/admin/operations/todos', (int) $todo['staff_user_id'], 'todo', $todoId);
+        $this->notifications->notifyAdmin('todo', 'Task deadline extended', $this->userDisplayName($actorId) . ' moved "' . $todo['title'] . '" from ' . $currentDue . ' to ' . $newDueDate . '.', '/admin/operations/todos', (int) $todo['staff_user_id'], 'todo', $todoId, 'todos', null, $actorId);
+        $creatorId = (int) ($todo['created_by'] ?? 0);
+        if ($creatorId > 0 && $creatorId !== $actorId && $creatorId !== (int) $todo['staff_user_id']) {
+            $this->notifications->notifyUser($creatorId, 'todo_deadline_extended', 'Assigned Task Deadline Extended', '"' . $todo['title'] . '" moved to ' . date('d M Y', strtotime($newDueDate)) . '.', '/admin/operations/todos?tab=delegated', $actorId, 'todo', $todoId, 'todos');
+        }
 
         return null;
     }
@@ -1046,6 +1473,21 @@ final class HrOperationsService
             'Task "' . $todo['title'] . '" -> ' . $label . ($closedEarly === 1 ? ' (Closed Early before deadline)' : '') . ($note !== '' ? ' · ' . $note : ''),
             ['todo_id' => $todoId, 'old_status' => $oldStatus, 'new_status' => $newStatus, 'closed_early' => $closedEarly]
         );
+        $actorName = $this->userDisplayName($actorId);
+        $creatorId = (int) ($todo['created_by'] ?? 0);
+        if ($creatorId > 0 && $creatorId !== $actorId) {
+            $this->notifications->notifyUser(
+                $creatorId,
+                'todo_status_updated',
+                'Assigned Task -> ' . $label,
+                $actorName . ' marked "' . $todo['title'] . '" as ' . $label . ($note !== '' ? ' (' . mb_substr($note, 0, 100) . ')' : '.'),
+                '/admin/operations/todos?tab=delegated',
+                $actorId,
+                'todo',
+                $todoId,
+                'todos'
+            );
+        }
     }
 
     private function findTodo(int $todoId, int $actorId, bool $allowTeam): ?array
@@ -1174,6 +1616,17 @@ final class HrOperationsService
             ['leave_id' => $leaveId, 'status' => $decision]
         );
         $this->audit->log($actorId, 'leave_' . $decision, 'leave', 'leave_request', $leaveId, ['staff_user_id' => (int) $row['staff_user_id']]);
+        $this->notifications->notifyUser(
+            (int) $row['staff_user_id'],
+            'leave_' . $decision,
+            'Leave Request ' . ucfirst($decision),
+            'Your ' . (self::LEAVE_TYPES[(string) $row['leave_type']] ?? 'leave') . ' (' . $dateSpan . ') was ' . $decision . ($note !== '' ? ': ' . $note : '.'),
+            '/admin/leave/my',
+            $actorId,
+            'leave_request',
+            $leaveId,
+            'self_leave'
+        );
 
         return true;
     }
@@ -1320,6 +1773,17 @@ final class HrOperationsService
         $h = intdiv($seconds, 3600);
         $m = intdiv($seconds % 3600, 60);
         return sprintf('%02dh %02dm', $h, $m);
+    }
+
+    private function userDisplayName(int $userId): string
+    {
+        if ($userId < 1) {
+            return 'System';
+        }
+        $stmt = $this->db->prepare("SELECT COALESCE(NULLIF(display_name,''), CONCAT_WS(' ', first_name, last_name)) FROM users WHERE id=? LIMIT 1");
+        $stmt->execute([$userId]);
+        $name = trim((string) ($stmt->fetchColumn() ?: ''));
+        return $name !== '' ? $name : 'Team Member';
     }
 
     public static function formatClock(int $seconds): string

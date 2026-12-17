@@ -22,7 +22,7 @@ $tabUrl = static function (array $overrides) use ($filters): string {
     </div>
 </div>
 
-<div class="hr-kpi-grid is-5">
+<div class="hr-kpi-grid is-6">
     <a class="card hr-kpi-card<?= $tab === 'active' ? ' is-selected' : '' ?>" href="<?= htmlspecialchars($tabUrl(['tab' => 'active'])) ?>">
         <span>Active Tasks</span><strong><?= (int) ($summary['active'] ?? 0) ?></strong><small>Pending / In Progress</small>
     </a>
@@ -31,6 +31,9 @@ $tabUrl = static function (array $overrides) use ($filters): string {
     </a>
     <a class="card hr-kpi-card<?= $tab === 'overdue' ? ' is-selected' : '' ?>" href="<?= htmlspecialchars($tabUrl(['tab' => 'overdue'])) ?>">
         <span>Overdue</span><strong class="text-danger"><?= (int) ($summary['overdue'] ?? 0) ?></strong><small>Past deadline</small>
+    </a>
+    <a class="card hr-kpi-card<?= $tab === 'delegated' ? ' is-selected' : '' ?>" href="<?= htmlspecialchars($tabUrl(['tab' => 'delegated'])) ?>">
+        <span>Assigned by Me</span><strong><?= (int) ($summary['delegated'] ?? 0) ?></strong><small>Delegated to team/Admin</small>
     </a>
     <a class="card hr-kpi-card<?= $tab === 'completed_early' ? ' is-selected' : '' ?>" href="<?= htmlspecialchars($tabUrl(['tab' => 'completed_early'])) ?>">
         <span>Closed Early</span><strong class="text-success"><?= (int) ($summary['early'] ?? 0) ?></strong><small>Finished ahead of deadline</small>
@@ -95,6 +98,9 @@ $tabUrl = static function (array $overrides) use ($filters): string {
                         <span class="hr-badge tone-<?= $todo['priority'] === 'urgent' ? 'rose' : ($todo['priority'] === 'high' ? 'amber' : 'slate') ?>"><?= htmlspecialchars($priorities[(string) $todo['priority']] ?? 'Medium') ?></span>
                         <span class="hr-badge tone-<?= $isDone ? 'green' : ($tStatus === 'blocked' ? 'rose' : ($tStatus === 'in_progress' ? 'blue' : 'slate')) ?>"><?= htmlspecialchars($statuses[$tStatus] ?? 'Pending') ?></span>
                         <span class="hr-badge tone-purple"><?= htmlspecialchars($categories[(string) $todo['work_category']] ?? 'General') ?></span>
+                        <?php if (!empty($todo['created_by']) && (int) $todo['created_by'] !== (int) $todo['staff_user_id']): ?>
+                            <span class="hr-badge tone-blue">Assigned by <?= htmlspecialchars((string) ($todo['assigned_by_name'] ?: 'Team')) ?></span>
+                        <?php endif; ?>
                         <?php if ($isOverdue): ?><span class="hr-badge tone-rose">Overdue</span><?php endif; ?>
                         <?php if (!empty($todo['closed_early'])): ?><span class="hr-badge tone-green">Closed Early</span><?php endif; ?>
                         <?php if ((int) ($todo['deadline_extensions_count'] ?? 0) > 0): ?>
@@ -166,17 +172,16 @@ $tabUrl = static function (array $overrides) use ($filters): string {
         <form method="post" action="<?= htmlspecialchars(url('/admin/operations/todos/store')) ?>" class="admin-form">
             <?= csrf_field() ?>
             <label>Task Title * <input type="text" name="title" required maxlength="255" placeholder="e.g. Complete monthly partner MOU follow-ups"></label>
-            <?php if ($canAssignOthers): ?>
-                <label>Assign To
-                    <select name="staff_user_id">
-                        <option value="<?= (int) $currentUserId ?>">Myself</option>
-                        <?php foreach ($staffOptions as $st): ?>
-                            <?php if ((int) $st['id'] === (int) $currentUserId) continue; ?>
-                            <option value="<?= (int) $st['id'] ?>"><?= htmlspecialchars((string) $st['name']) ?> (<?= htmlspecialchars((string) ($st['employee_code'] ?? '')) ?>)</option>
-                        <?php endforeach; ?>
-                    </select>
-                </label>
-            <?php endif; ?>
+            <label>Assign To *
+                <select name="staff_user_id">
+                    <option value="<?= (int) $currentUserId ?>">Myself</option>
+                    <?php foreach (($assignableUsers ?? $staffOptions) as $st): ?>
+                        <?php if ((int) $st['id'] === (int) $currentUserId) continue; ?>
+                        <?php $roleLabel = ($st['user_type'] ?? '') === 'admin' ? 'Admin' : (($st['employee_code'] ?? '') ?: 'Staff'); ?>
+                        <option value="<?= (int) $st['id'] ?>"><?= htmlspecialchars((string) $st['name']) ?> (<?= htmlspecialchars($roleLabel) ?>)</option>
+                    <?php endforeach; ?>
+                </select>
+            </label>
             <div class="hr-form-two">
                 <label>Doing Today / Work Date <input type="date" name="work_date" value="<?= htmlspecialchars($today) ?>" required></label>
                 <label>Deadline Date * <input type="date" name="due_date" value="<?= htmlspecialchars($today) ?>" required></label>

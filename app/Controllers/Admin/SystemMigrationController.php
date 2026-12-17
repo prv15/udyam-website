@@ -45,6 +45,8 @@ final class SystemMigrationController extends AdminController
                 && $this->tableExists('customer_document_folders'),
             'staffHrInstalled' => $this->tableExists('staff_attendance_sessions')
                 && $this->tableExists('staff_attendance_reconciliations')
+                && $this->tableExists('staff_attendance_offline_logs')
+                && $this->tableExists('admin_notification_user_states')
                 && $this->tableExists('staff_roster_entries')
                 && $this->tableExists('staff_todos')
                 && $this->tableExists('staff_todo_logs')

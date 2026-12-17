@@ -40,6 +40,10 @@ final class ModulesController extends AdminController
         $canViewRating = $this->permissions->can($this->shared['user'], 'customers', 'view_rating');
         $canViewMouReasons = $this->permissions->can($this->shared['user'], 'customers', 'view_mou_reasons');
         $canExport = $this->permissions->can($this->shared['user'], $module, 'export');
+        $attendanceSettings = $module === 'settings'
+            ? (new \App\Services\AttendanceSettingsService(\App\Config\Database::connection()))->get()
+            : [];
+        $canManageAttendanceSettings = $module === 'settings' && $this->permissions->can($this->shared['user'], 'settings', 'edit');
         $total=$module==='tenders'?$this->records->tendersTotal($tenderFilters):($module==='customers'?$this->records->partnersTotal($partnerFilters):$this->records->total($module,$search));
         $pages=max(1,(int)ceil($total/$perPage));$page=min($page,$pages);
         $this->render('modules/index', [
@@ -51,6 +55,8 @@ final class ModulesController extends AdminController
             'canViewRating' => $canViewRating,
             'canViewMouReasons' => $canViewMouReasons,
             'canExport' => $canExport,
+            'attendanceSettings' => $attendanceSettings,
+            'canManageAttendanceSettings' => $canManageAttendanceSettings,
         ]);
     }
 

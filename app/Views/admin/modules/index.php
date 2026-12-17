@@ -46,6 +46,65 @@ $partnerFilterActive = $module === 'customers' && (
     </div>
 </div>
 
+<?php if ($module === 'settings' && !empty($canManageAttendanceSettings)):
+    $hs = $attendanceSettings ?? \App\Services\AttendanceSettingsService::defaults();
+?>
+<section class="card hr-panel" style="margin-bottom:20px">
+    <div class="hr-panel-head" style="flex-wrap:wrap">
+        <div>
+            <span class="staff-eyebrow">Staff Time &amp; Attendance Automation</span>
+            <h3>Office Hours, Inactivity Auto-Offline &amp; Overtime Rules (Asia/Kolkata IST)</h3>
+            <p>Control daily shift hours, automatic punch-out at closing time (unless overtime is submitted before cutoff), and staff inactivity offline timeout.</p>
+        </div>
+        <form method="post" action="<?= htmlspecialchars(url('/admin/settings/attendance/reset')) ?>" onsubmit="return confirm('Reset attendance, office hours and inactivity rules to defaults (09:00 AM–06:00 PM IST, 10 mins idle, 30 mins cutoff)?');">
+            <?= csrf_field() ?>
+            <button type="submit" class="btn btn-sm"><i data-lucide="rotate-ccw"></i> Reset to Defaults</button>
+        </form>
+    </div>
+    <form method="post" action="<?= htmlspecialchars(url('/admin/settings/attendance')) ?>" class="admin-form">
+        <?= csrf_field() ?>
+        <div class="hr-filter-grid">
+            <label>
+                <span>Office Start Time (IST)</span>
+                <input type="time" name="office_start" class="form-control" value="<?= htmlspecialchars((string) ($hs['office_start'] ?? '09:00')) ?>" required>
+            </label>
+            <label>
+                <span>Office End / Auto Punch-Out Time (IST)</span>
+                <input type="time" name="office_end" class="form-control" value="<?= htmlspecialchars((string) ($hs['office_end'] ?? '18:00')) ?>" required>
+            </label>
+            <label>
+                <span>Overtime Cutoff Before Close (Minutes)</span>
+                <input type="number" name="overtime_cutoff_minutes" min="5" max="180" class="form-control" value="<?= (int) ($hs['overtime_cutoff_minutes'] ?? 30) ?>" required>
+            </label>
+            <label>
+                <span>Inactivity Timeout Value</span>
+                <input type="number" name="idle_value" min="1" max="3600" class="form-control" value="<?= (int) ($hs['idle_value'] ?? 10) ?>" required>
+            </label>
+            <label>
+                <span>Inactivity Timeout Unit</span>
+                <select name="idle_unit" class="form-control">
+                    <option value="minutes"<?= ($hs['idle_unit'] ?? 'minutes') === 'minutes' ? ' selected' : '' ?>>Minutes</option>
+                    <option value="seconds"<?= ($hs['idle_unit'] ?? '') === 'seconds' ? ' selected' : '' ?>>Seconds (minimum 10s)</option>
+                </select>
+            </label>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:18px;margin-top:12px;align-items:center;justify-content:space-between">
+            <div style="display:flex;flex-wrap:wrap;gap:18px">
+                <label class="hr-switch-inline">
+                    <input type="checkbox" name="auto_punchout_enabled" value="1"<?= !empty($hs['auto_punchout_enabled']) ? ' checked' : '' ?>>
+                    <span>Auto punch out staff at Office End Time (IST) unless overtime declared</span>
+                </label>
+                <label class="hr-switch-inline">
+                    <input type="checkbox" name="idle_enabled" value="1"<?= !empty($hs['idle_enabled']) ? ' checked' : '' ?>>
+                    <span>Auto set staff Offline on inactivity &amp; log period in timesheet</span>
+                </label>
+            </div>
+            <button type="submit" class="btn btn-primary"><i data-lucide="save"></i> Save Attendance Rules</button>
+        </div>
+    </form>
+</section>
+<?php endif; ?>
+
 <div class="card<?= $module === 'tenders' ? ' tender-module-card' : '' ?>">
     <form id="module-filters" method="get" action="<?= htmlspecialchars(url('/admin/' . $module)) ?>" class="filters-bar module-live-search-form<?= $module === 'customers' ? ' partner-filter-bar' : '' ?>" data-live-search-form>
         <div class="module-search-field"><i data-lucide="search"></i><input class="form-control" type="search" name="search" value="<?= htmlspecialchars($search) ?>" placeholder="<?= $module === 'customers' ? 'Search all partners by name, company, email, phone or city…' : 'Search this section…' ?>" autocomplete="off" <?= $module === 'customers' ? 'data-server-search' : 'data-live-search' ?>></div>

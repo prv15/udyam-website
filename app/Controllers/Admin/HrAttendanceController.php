@@ -28,8 +28,113 @@ final class HrAttendanceController extends AdminController
             'month' => $month,
             'summary' => $summary,
             'hrStatus' => $this->shared['hrStatus'],
+            'hrSettings' => $this->shared['hrAttendanceSettings'] ?? $this->hr->attendanceSettings(),
             'workModes' => HrOperationsService::WORK_MODES,
         ]);
+    }
+
+    public function heartbeat(): never
+    {
+        $this->csrfJson();
+        $user = $this->shared['user'];
+        $userId = (int) ($user['id'] ?? 0);
+        if (($user['user_type'] ?? '') === 'staff' && !$this->hr->isExempt($user)) {
+            $this->hr->touchHeartbeat($userId);
+        }
+        $open = $userId > 0 ? $this->hr->openSession($userId) : null;
+        $this->json([
+            'ok' => true,
+            'online' => $this->hr->isExempt($user) || $open !== null,
+        ]);
+    }
+
+    public function idleOffline(): never
+    {
+        $this->csrfJson();
+        $user = $this->shared['user'];
+        $userId = (int) ($user['id'] ?? 0);
+        if (($user['user_type'] ?? '') === 'staff' && !$this->hr->isExempt($user)) {
+            $this->hr->markIdleOffline($userId);
+        }
+        $this->json(['ok' => true, 'offline' => true]);
+    }
+
+    public function syncPolicy(): never
+    {
+        $this->csrfJson();
+        $user = $this->shared['user'];
+        $res = $this->hr->enforceActiveSessionPolicies($user);
+        $open = (int) ($user['id'] ?? 0) > 0 ? $this->hr->openSession((int) $user['id']) : null;
+        $this->json([
+            'ok' => true,
+            'online' => $this->hr->isExempt($user) || $open !== null,
+            'auto_closed' => !empty($res['auto_closed']),
+            'reason' => $res['reason'] ?? null,
+            'message' => $res['message'] ?? null,
+        ]);
+    }
+
+    public function declareOvertime(): never
+    {
+        $this->csrf();
+        $user = $this->shared['user'];
+        $userId = (int) ($user['id'] ?? 0);
+        if (($user['user_type'] ?? '') !== 'staff') {
+            $this->redirectInfo('/admin/attendance/my', 'Administrators are exempted from shift overtime rules.');
+        }
+        $err = $this->hr->declareOvertime(
+            $userId,
+            $this->request->string('overtime_until'),
+            $this->request->string('overtime_reason')
+        );
+        if ($err !== null) {
+            $this->redirectError('/admin/attendance/my', $err);
+        }
+        $this->redirectSuccess('/admin/attendance/my', 'Overtime shift extension saved and Admin notified.');
+    }
+
+    public function saveSettings(): never
+    {
+        $this->requirePermission('settings', 'edit');
+        $this->csrf();
+        $service = new \App\Services\AttendanceSettingsService(\App\Config\Database::connection());
+        $saved = $service->save([
+            'office_start' => $this->request->string('office_start', '09:00'),
+            'office_end' => $this->request->string('office_end', '18:00'),
+            'auto_punchout_enabled' => $this->request->boolean('auto_punchout_enabled'),
+            'idle_enabled' => $this->request->boolean('idle_enabled'),
+            'idle_value' => $this->request->integer('idle_value', 10),
+            'idle_unit' => $this->request->string('idle_unit', 'minutes'),
+            'overtime_cutoff_minutes' => $this->request->integer('overtime_cutoff_minutes', 30),
+        ], (int) ($this->shared['user']['id'] ?? 0));
+
+        (new \App\Services\AuditService(\App\Config\Database::connection()))->log(
+            (int) ($this->shared['user']['id'] ?? 0),
+            'attendance_settings_updated',
+            'settings',
+            'hr_attendance_settings',
+            null,
+            $saved
+        );
+        $this->redirectSuccess('/admin/settings', 'Attendance, office hours, idle timeout & overtime settings updated.');
+    }
+
+    public function resetSettings(): never
+    {
+        $this->requirePermission('settings', 'edit');
+        $this->csrf();
+        $service = new \App\Services\AttendanceSettingsService(\App\Config\Database::connection());
+        $defaults = $service->resetDefaults((int) ($this->shared['user']['id'] ?? 0));
+
+        (new \App\Services\AuditService(\App\Config\Database::connection()))->log(
+            (int) ($this->shared['user']['id'] ?? 0),
+            'attendance_settings_reset',
+            'settings',
+            'hr_attendance_settings',
+            null,
+            $defaults
+        );
+        $this->redirectSuccess('/admin/settings', 'Attendance & idle timeout rules reset to defaults (09:00 AM–06:00 PM IST, 10 mins idle, 30 mins overtime cutoff).');
     }
 
     public function punchIn(): never
@@ -158,7 +263,8 @@ final class HrAttendanceController extends AdminController
         fputcsv($out, [
             'Month', 'Employee Code', 'Staff Name', 'Department', 'Designation',
             'Days Worked', 'Scheduled Roster Days', 'Approved Leave Days',
-            'Worked Hours (HH:MM)', 'Adjustment (Mins)', 'Net Payroll Hours (HH:MM)',
+            'Worked Hours (HH:MM)', 'Offline / Idle Count', 'Offline Duration (HH:MM)',
+            'Adjustment (Mins)', 'Net Payroll Hours (HH:MM)',
             'Payable Days', 'Reconciliation Status', 'Verified By', 'Remarks',
         ]);
         foreach ($rows as $row) {
@@ -174,6 +280,8 @@ final class HrAttendanceController extends AdminController
                 $row['scheduled_days'],
                 $row['leave_days'],
                 HrOperationsService::formatDuration((int) $row['worked_seconds']),
+                count($row['offline_logs'] ?? []),
+                HrOperationsService::formatDuration((int) ($row['offline_seconds'] ?? 0)),
                 (int) round(((int) $row['adjustment_seconds']) / 60),
                 HrOperationsService::formatDuration((int) $row['net_seconds']),
                 number_format((float) $row['payable_days'], 1),
@@ -200,6 +308,13 @@ final class HrAttendanceController extends AdminController
         if (!csrf_validate()) {
             http_response_code(419);
             exit('Your session expired.');
+        }
+    }
+
+    private function csrfJson(): void
+    {
+        if (!csrf_validate()) {
+            $this->json(['ok' => false, 'message' => 'Session expired.'], 419);
         }
     }
 }

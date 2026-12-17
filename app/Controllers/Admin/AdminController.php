@@ -32,19 +32,38 @@ abstract class AdminController extends Controller
         $menu = require CONFIG_PATH . '/admin-menu.php';
 
         $db = Database::connection();
-        $this->hr = new HrOperationsService($db, new \App\Services\AuditService($db), new NotificationService($db));
+        $notifications = new NotificationService($db);
+        $this->hr = new HrOperationsService($db, new \App\Services\AuditService($db), $notifications);
+        if (is_array($currentUser)) {
+            $policySync = $this->hr->enforceActiveSessionPolicies($currentUser);
+            if (!empty($policySync['auto_closed']) && !empty($policySync['message'])) {
+                Session::flash('info', (string) $policySync['message']);
+            }
+        }
         $hrStatus = $this->hr->topbarStatus($currentUser);
+        $hrSettings = $this->hr->attendanceSettings();
 
         $requestPath = strtolower(rtrim((string) (parse_url($_SERVER['REQUEST_URI'] ?? '/admin', PHP_URL_PATH) ?: '/admin'), '/') ?: '/');
         $method = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
         $isOfflineStaff = !$hrStatus['is_exempt'] && !$hrStatus['is_online'];
-        $allowedOfflinePaths = ['/admin/logout', '/admin/attendance/punch-in', '/admin/attendance/my', '/admin/attendance', '/admin/user-impersonation/stop'];
+        $allowedOfflinePaths = [
+            '/admin/logout',
+            '/admin/attendance/punch-in',
+            '/admin/attendance/my',
+            '/admin/attendance',
+            '/admin/attendance/idle-offline',
+            '/admin/attendance/sync-policy',
+            '/admin/user-impersonation/stop',
+        ];
 
         if ($isOfflineStaff && $method === 'POST' && !in_array($requestPath, $allowedOfflinePaths, true)) {
             $this->redirectError('/admin/attendance/my', 'You are currently in Offline Mode. Please Punch In first to begin your workday.');
         }
 
         $isAttendanceScreen = in_array($requestPath, ['/admin/attendance/my', '/admin/attendance'], true);
+        $unreadContacts = is_array($currentUser) && $permissionService->can($currentUser, 'contact_messages', 'view')
+            ? (new AdminRecord())->countByStatuses('contact-messages', ['new', 'active'])
+            : 0;
 
         $this->shared = [
 
@@ -55,9 +74,10 @@ abstract class AdminController extends Controller
             'adminMenu' => $permissionService->filterMenu($menu, $currentUser),
             'permissionService' => $permissionService,
 
-            'unreadContactCount' => (new AdminRecord())->countByStatuses('contact-messages', ['new', 'active']),
-            'adminNotificationCount' => (new NotificationService($db))->adminUnreadCount(),
+            'unreadContactCount' => $unreadContacts,
+            'adminNotificationCount' => is_array($currentUser) ? $notifications->unreadCountForUser($currentUser, $permissionService) : 0,
             'hrStatus' => $hrStatus,
+            'hrAttendanceSettings' => $hrSettings,
             'hrOfflineLocked' => $isOfflineStaff && !$isAttendanceScreen,
 
         ];

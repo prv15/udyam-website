@@ -9,6 +9,12 @@ return [
             'route' => '/admin/dashboard',
             'enabled' => true,
         ],
+        [
+            'title' => 'Notifications',
+            'icon'  => 'bell-ring',
+            'route' => '/admin/notification-center',
+            'enabled' => true,
+        ],
     ],
 
     'WEBSITE' => [
@@ -102,11 +108,6 @@ return [
             'title' => 'Documents',
             'icon'  => 'folder-open',
             'route' => '/admin/documents',
-        ],
-        [
-            'title' => 'Notifications',
-            'icon'  => 'bell-ring',
-            'route' => '/admin/notification-center',
         ],
         [
             'title' => 'Subscriptions', 'icon'  => 'badge-indian-rupee', 'route' => '/admin/subscription-plans',
