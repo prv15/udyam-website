@@ -1153,7 +1153,8 @@ body .site-footer .footer-bottom{font-size:.72rem}
 @media(min-width:761px){
     .udyam-home :is(.service-heading h2,.partners h2),
     .sectioned-page :is(.section-heading h2,.faq-section h2){
-        white-space:nowrap;
+        white-space:normal;
+        overflow-wrap:break-word;
     }
     .sectioned-page .content-block{
         grid-template-columns:minmax(0,1.12fr) minmax(350px,.88fr);
@@ -1187,17 +1188,19 @@ body .site-footer .footer-bottom{font-size:.72rem}
         font-weight:580!important;
         line-height:1.2!important;
         letter-spacing:-.025em!important;
-        white-space:nowrap!important;
-        text-wrap:nowrap!important;
+        white-space:normal!important;
+        text-wrap:balance!important;
+        overflow-wrap:break-word!important;
     }
     .tender-intro h2{
-        max-width:none;
+        max-width:100%;
         font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif!important;
-        font-size:clamp(1.45rem,1.8vw,1.8rem)!important;
-        font-weight:580!important;
+        font-size:clamp(1.35rem,1.7vw,1.9rem)!important;
+        font-weight:600!important;
         line-height:1.15!important;
-        letter-spacing:-.03em!important;
-        white-space:nowrap;
+        letter-spacing:-.028em!important;
+        white-space:normal!important;
+        overflow-wrap:break-word!important;
     }
     .tenders-section{grid-template-columns:minmax(360px,390px) minmax(0,1fr)}
     .journey-why-section{grid-template-columns:minmax(0,1.45fr) minmax(360px,.85fr)}
@@ -2057,4 +2060,109 @@ body.udyam-home{max-width:none!important;width:100%!important;margin:0!important
     .site-header{padding-left:clamp(42px,4.5vw,96px);padding-right:clamp(42px,4.5vw,96px)}
     .home-hero{padding-left:clamp(42px,4.5vw,96px);padding-right:clamp(42px,4.5vw,96px)}
     .hero-stage .audience-grid{left:clamp(42px,4.5vw,96px)!important}
+}
+
+/* Cross-browser & multi-viewport anti-clipping safety layer (320px to 2560px+) */
+.udyam-home :is(h1,h2,h3,h4,h5,h6,p,li,strong,small,dd,dt),
+.sectioned-page :is(h1,h2,h3,h4,h5,h6,p,li,strong,small,dd,dt){
+    min-width:0;
+    overflow-wrap:break-word;
+    word-wrap:break-word;
+}
+.tenders-section{
+    grid-template-columns:minmax(280px,360px) minmax(0,1fr);
+}
+.tender-intro,
+.tender-content,
+.journey-card,
+.why-card,
+.focus-panel,
+.ecosystem-panel,
+.insight-panel,
+.service-card,
+.service-card-body,
+.network-grid article,
+.insight-grid article,
+.home-plan-list article,
+.office-card,
+.statement-card,
+.expertise-card{
+    min-width:0;
+    max-width:100%;
+    box-sizing:border-box;
+}
+.tender-intro h2,
+.tender-heading h2,
+.journey-card>h2,
+.why-card>h2,
+.focus-panel>h2,
+.ecosystem-panel>h2,
+.service-heading>h2,
+.partners>h2,
+.section-heading h2,
+.premium-section-heading h2,
+.faq-section h2,
+.closing-cta h2{
+    white-space:normal!important;
+    overflow-wrap:break-word!important;
+    max-width:100%!important;
+}
+.tender-table{
+    width:100%;
+    max-width:100%;
+    min-width:0;
+    overflow-x:auto;
+    -webkit-overflow-scrolling:touch;
+}
+.tender-table td,
+.tender-table th{
+    overflow-wrap:break-word;
+    vertical-align:top;
+}
+.ecosystem-row{
+    display:grid!important;
+    grid-template-columns:repeat(auto-fit,minmax(120px,1fr));
+    gap:14px;
+    align-items:stretch;
+}
+.ecosystem-row a{
+    min-width:0;
+    text-align:center;
+}
+.ecosystem-row a strong{
+    white-space:normal!important;
+    overflow-wrap:break-word;
+}
+.ecosystem-row a i{display:none}
+.impact-strip>div{min-width:0}
+.impact-strip strong,.impact-strip small{overflow-wrap:break-word}
+.partners{flex-wrap:wrap;justify-content:center}
+@media(max-width:1280px){
+    .tenders-section{grid-template-columns:minmax(250px,300px) minmax(0,1fr)}
+    .tender-intro{padding:32px 26px}
+}
+@media(max-width:1024px){
+    .tenders-section{grid-template-columns:1fr!important}
+    .tender-intro{width:100%!important;max-width:none!important}
+}
+@media(min-width:1920px){
+    .tenders-section,
+    .impact-strip,
+    .home-plans,
+    .journey-why-section,
+    .services-section,
+    .focus-ecosystem-section,
+    .partners,
+    .network-section,
+    .knowledge-section,
+    .closing-cta{
+        margin-left:clamp(32px,4vw,88px);
+        margin-right:clamp(32px,4vw,88px);
+    }
+    .tenders-section{
+        grid-template-columns:minmax(340px,420px) minmax(0,1fr);
+    }
+    .tender-intro h2{
+        font-size:clamp(1.75rem,1.4vw,2.15rem)!important;
+    }
 }
