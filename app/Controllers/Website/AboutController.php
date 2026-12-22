@@ -9,27 +9,33 @@ use App\Services\PageService;
 
 class AboutController extends Controller
 {
-    private PageService $service;
-
-    public function __construct()
+    public function __construct(private readonly PageService $pages)
     {
-        $this->service = new PageService();
     }
 
     public function index(): void
     {
-        $page = $this->service->getPage('about');
+        $page = $this->pages->getPage('about') ?? $this->pages->getPage('about-us');
 
         if ($page === null) {
             $this->abort404();
         }
 
-        $this->view(
-            'website/about',
-            [
-                'title' => $page['title'],
-                'page' => $page
-            ]
-        );
+        $view = ($page['template'] ?? 'default') === 'sectioned'
+            ? 'website/page-sectioned'
+            : 'website/page';
+        $chrome = $this->pages->siteChrome();
+
+        $this->view($view, [
+            'title' => $page['seo_title'] ?: $page['title'],
+            'metaDescription' => $page['seo_description'] ?: $page['excerpt'],
+            'metaKeywords' => $page['seo_keywords'],
+            'page' => $page,
+            'sections' => $this->pages->sections((int) $page['id']),
+            'header' => $chrome['header'],
+            'footer' => $chrome['footer'],
+            'preview' => false,
+            'bodyClass' => 'udyam-home inner-website-page',
+        ]);
     }
 }

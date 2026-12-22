@@ -45,7 +45,7 @@ $endNum = min($total, $page * $perPage);
             <p><?= nl2br(htmlspecialchars((string) ($hero['description'] ?? 'Track active tenders, institutional notices, corrigenda and partnership opportunities relevant to the Udyam ecosystem.'), ENT_QUOTES, 'UTF-8')) ?></p>
             <div class="inner-hero-actions">
                 <a class="primary" href="#tender-directory">Browse All Opportunities <span>↓</span></a>
-                <a class="secondary" href="<?= htmlspecialchars(url('/contact'), ENT_QUOTES, 'UTF-8') ?>">Contact Advisory Team <span>→</span></a>
+                <a class="secondary consultation-trigger" href="<?= htmlspecialchars(url('/contact'), ENT_QUOTES, 'UTF-8') ?>">Contact Advisory Team <span>→</span></a>
             </div>
         </div>
     </section>

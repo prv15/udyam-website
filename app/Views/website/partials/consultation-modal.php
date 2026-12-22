@@ -49,13 +49,15 @@
             returnFocus?.focus?.();
         }
     };
-    document.querySelectorAll('.site-cta,.mobile-consultation,.consultation-trigger').forEach(button => button.addEventListener('click', event => {
+    document.addEventListener('click', event => {
+        const button = event.target.closest('.site-cta,.mobile-consultation,.consultation-trigger');
+        if (!button) return;
         event.preventDefault();
         document.body.classList.remove('mobile-menu-open');
         document.querySelector('.mobile-navigation')?.classList.remove('is-open');
         document.querySelector('.mobile-menu-overlay')?.classList.remove('is-open');
         setModal(true);
-    }));
+    });
     modal.querySelectorAll('[data-consultation-close]').forEach(button => button.addEventListener('click', () => setModal(false)));
     window.addEventListener('keydown', event => { if (event.key === 'Escape' && modal.classList.contains('is-open')) setModal(false); });
     form.addEventListener('submit', async event => {
